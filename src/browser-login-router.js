@@ -65,7 +65,7 @@ async function usagePanel(env,identity,token){
  const res=await object.fetch(new Request('https://account.internal/api/browser/usage/get',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:'{}'}));
  if(!res.ok)throw Error('Usage unavailable');
  const u=await res.json();
- return '<h2>Subscription and usage</h2><p>Plan: '+escapeHtml(u.plan)+'</p><p>Accepted reports: '+escapeHtml(u.completed)+' / '+escapeHtml(u.limit)+'</p><p>Remaining: '+escapeHtml(u.remaining)+'</p><p>Requests: '+escapeHtml(u.requested)+' / '+escapeHtml(u.requestLimit)+'</p><p>Resets: '+escapeHtml(new Date(u.resetsAt).toISOString())+'</p><p>Billing is not connected.</p>';
+ return '<h2>Subscription and usage</h2><p>Plan: '+escapeHtml(u.plan)+'</p><p>Accepted reports: '+escapeHtml(u.completed)+' / '+escapeHtml(u.limit)+'</p><p>Remaining: '+escapeHtml(u.remaining)+'</p><p>Requests: '+escapeHtml(u.requested)+' / '+escapeHtml(u.requestLimit)+'</p><p>Resets: '+escapeHtml(new Date(u.resetsAt).toISOString())+'</p><p>Subscription status: '+escapeHtml(u.subscription?.status??'unavailable')+'</p><p>Billing is not connected.</p>';
 }
 async function dashboard(env,identity,token,invitation){
  const {devices}=await accountCall(env,identity,token,'list');
