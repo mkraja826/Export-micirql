@@ -695,5 +695,5 @@ function commercialInspectionHandlers(){
 
 // Internal factory only. No remote execution entry point until network policy and identity are integrated.
 function createCommercialExecutor({origin,deviceId,token,owner}){
- return createLocalExecutor({client:createJobClient({origin,deviceId,token}),store:openReportStore(),owner,adapters:createInspectionAdapters({handlers:commercialInspectionHandlers()}),approve:(scope,signal)=>commercialApproval.approve(scope,signal)});
+ return createLocalExecutor({client:createJobClient({origin,owner,deviceId,token}),store:openReportStore(),owner,adapters:createInspectionAdapters({handlers:commercialInspectionHandlers()}),approve:(scope,signal)=>commercialApproval.approve(scope,signal)});
 }
