@@ -85,7 +85,39 @@ export function createOpenTabInspector({chromeApi=globalThis.chrome}={}){
       metaNoindex:Array.from(document.querySelectorAll('meta[name="robots" i],meta[name="googlebot" i]')).slice(0,10000).some(el=>/(?:^|[\s,])(?:noindex|none)(?:$|[\s,])/i.test(el.content||'')),
       secureContext:window.isSecureContext===true,responseStartMs:timing('responseStart'),
       domContentLoadedMs:timing('domContentLoadedEventEnd'),loadCompleteMs:timing('loadEventEnd')};
-     return {advanced,headings:count('h1,h2,h3,h4,h5,h6'),h1:count('h1'),images:count('img'),
+     const sample=selector=>{
+      const nodes=document.querySelectorAll(selector);
+      return {nodes:Array.from(nodes).slice(0,10000),complete:nodes.length<=10000};
+     };
+     const ids=sample('[id]'),seenIds=new Set();let duplicates=0;
+     for(const el of ids.nodes){
+      const id=el.getAttribute('id');
+      if(!id)continue;
+      if(seenIds.has(id))duplicates++;else seenIds.add(id);
+     }
+     const anchors=sample('a[href]');let fragmentLinks=0,unresolvedFragmentLinks=0;
+     for(const el of anchors.nodes){
+      try{
+       const raw=el.getAttribute('href');
+       if(!raw||!raw.includes('#'))continue;
+       const target=new URL(raw,document.baseURI||expectedUrl),current=new URL(expectedUrl);
+       if(target.origin!==current.origin||target.pathname!==current.pathname||target.search!==current.search||!target.hash||target.hash.includes(':~:'))continue;
+       const fragment=decodeURIComponent(target.hash.slice(1));
+       if(!fragment||fragment.toLowerCase()==='top')continue;
+       fragmentLinks++;
+       if(!document.getElementById(fragment)&&!Array.from(document.getElementsByName(fragment)).some(node=>node.tagName==='A'))unresolvedFragmentLinks++;
+      }catch{/* invalid or unsupported fragment; no navigation */}
+     }
+     const imageSample=sample('img');let completedImages=0,failedImageCandidates=0;
+     for(const el of imageSample.nodes){
+      if(!el.complete||!el.currentSrc)continue;
+      completedImages++;if(el.naturalWidth===0)failedImageCandidates++;
+     }
+     const tabindex=sample('[tabindex]');
+     const technical={version:1,idElements:ids.nodes.length,duplicateIdElements:duplicates,idScanComplete:ids.complete,
+      fragmentLinks,unresolvedFragmentLinks,linkScanComplete:anchors.complete,completedImages,failedImageCandidates,imageScanComplete:imageSample.complete,
+      positiveTabindexElements:tabindex.nodes.filter(el=>el.tabIndex>0).length,tabindexScanComplete:tabindex.complete};
+     return {technical,advanced,headings:count('h1,h2,h3,h4,h5,h6'),h1:count('h1'),images:count('img'),
       imagesMissingAlt:count('img:not([alt])'),links:count('a[href]'),
       hasTitle:!!document.title.trim(),hasDescription:!!document.querySelector('meta[name="description"]')?.content.trim(),
       hasViewport:!!document.querySelector('meta[name="viewport"]'),
