@@ -1,0 +1,94 @@
+name: Deploy disabled MiCirql staging candidate
+on:
+  push:
+    branches: [staging-deployment-control]
+    paths:
+      - '.github/workflows/deploy-disabled-staging.yml'
+permissions:
+  contents: read
+  checks: read
+concurrency:
+  group: micirql-disabled-staging
+  cancel-in-progress: false
+env:
+  CANDIDATE_SHA: 5e48af4f62bfd122fd42f9143855922f8e807bad
+jobs:
+  preflight:
+    if: github.repository == 'mkraja826/Export-micirql' && github.ref == 'refs/heads/staging-deployment-control'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact candidate and all five release checks
+        run: node scripts/staging-commissioning.mjs --plan "$CANDIDATE_SHA"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: npm ci --no-audit --no-fund
+      - name: Dry run isolated staging Worker
+        run: npx --no-install wrangler deploy --config wrangler.staging.jsonc --dry-run --outdir dist-staging-worker
+      - run: node scripts/package-staging-extension.mjs
+      - run: node scripts/staging-release-manifest.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reviewed-disabled-staging-bundle
+          path: |
+            dist/micirql-staging-extension.zip
+            dist/staging-release-manifest.json
+            dist-staging-worker/
+          if-no-files-found: error
+          retention-days: 7
+  deploy:
+    needs: preflight
+    if: github.repository == 'mkraja826/Export-micirql' && github.ref == 'refs/heads/staging-deployment-control'
+    environment: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Require independently configured staging approval
+        env:
+          APPROVED_SHA: ${{ vars.STAGING_APPROVED_SHA }}
+          ACCOUNT: ${{ secrets.STAGING_CLOUDFLARE_ACCOUNT_ID }}
+          DEPLOY_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
+          READ_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_READ_TOKEN }}
+        run: |
+          set -eu
+          test "$APPROVED_SHA" = "$CANDIDATE_SHA"
+          test -n "$ACCOUNT"
+          test -n "$DEPLOY_TOKEN"
+          test -n "$READ_TOKEN"
+          test "$DEPLOY_TOKEN" != "$READ_TOKEN"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Recheck candidate immediately before deployment
+        run: node scripts/staging-commissioning.mjs --plan "$CANDIDATE_SHA"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: npm ci --no-audit --no-fund
+      - name: Read-only Cloudflare inventory before deployment
+        run: node scripts/cloudflare-staging-inventory.mjs before
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.STAGING_CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_READ_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_READ_TOKEN }}
+      - name: Deploy only the disabled staging configuration
+        run: npx --no-install wrangler deploy --config wrangler.staging.jsonc
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.STAGING_CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
+      - name: Verify separate namespace and staging domain
+        run: node scripts/cloudflare-staging-inventory.mjs after
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.STAGING_CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_READ_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_READ_TOKEN }}
+      - name: Probe disabled staging surface
+        run: node scripts/staging-commissioning.mjs --probe-disabled
