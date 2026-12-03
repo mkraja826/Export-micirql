@@ -1,3 +1,4 @@
+import {requireKnownOwner,publicGuard} from './browser-infrastructure-guard.js';
 import {createBrowserAuth} from './browser-auth.js';
 import {readJsonLimited,PayloadTooLargeError} from './request-limits.js';
 const json=(body,status)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
@@ -6,12 +7,14 @@ export async function routeBrowserAccount(request,env){
  if(env.BROWSER_ACCOUNTS_ENABLED!=='true')return json({error:'BROWSER_ACCOUNTS_DISABLED'},404);
  if(!env.BROWSER_ACCOUNTS||!/^[a-f0-9]{64}$/.test(env.BROWSER_SESSION_SECRET||''))return json({error:'ACCOUNT_SERVICE_UNAVAILABLE'},503);
  const url=new URL(request.url);
- if(!routes.has(url.pathname.slice('/api/browser/'.length))||url.search)return json({error:'NOT_FOUND'},404);
+ if(!url.pathname.startsWith('/api/browser/')||!routes.has(url.pathname.slice('/api/browser/'.length))||url.search)return json({error:'NOT_FOUND'},404);
  if(request.method!=='POST')return json({error:'METHOD_NOT_ALLOWED'},405);
  if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')return json({error:'INVALID_CONTENT_TYPE'},415);
  try{
+  const limited=await publicGuard(env,'account');if(limited)return limited;
   const identity=await createBrowserAuth({sessionSecret:env.BROWSER_SESSION_SECRET}).authenticate(request);
   if(!identity)return json({error:'UNAUTHORIZED'},401);
+  if(identity.kind!=='session')await requireKnownOwner(env,identity.owner);
   const body=await readJsonLimited(request,16384);
   if(!body||typeof body!=='object'||Array.isArray(body))return json({error:'INVALID_REQUEST'},400);
   // Credentials are reverified inside the object. Client-controlled owner fields
