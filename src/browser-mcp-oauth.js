@@ -1,3 +1,5 @@
+import {registrationPolicy,loadRegisteredClients} from './browser-mcp-client-registry.js';
+import {readJsonLimited} from './request-limits.js';
 import {createBrowserAuth} from './browser-auth.js';
 import {readLoginCookie} from './browser-login-router.js';
 import {MCP_RESOURCE,MCP_SCOPES} from './browser-mcp-grants.js';
@@ -42,10 +44,20 @@ export async function routeMcpOAuth(request,env){
  const url=new URL(request.url);
  if(url.origin!==origin||env.BROWSER_ACCOUNTS_ENABLED!=='true'||env.BROWSER_MCP_ENABLED!=='true'||env.BROWSER_MCP_OAUTH_ENABLED!=='true')return json({error:'not_found'},404);
  try{
-  const clients=configuredMcpClients(env);
-  if(!clients.size||!env.BROWSER_ACCOUNTS||! /^[a-f0-9]{64}$/.test(env.BROWSER_SESSION_SECRET||''))return json({error:'temporarily_unavailable'},503);
+  const dcr=env.BROWSER_MCP_DCR_ENABLED==='true'&&registrationPolicy(env).size>0;
+  if(!env.BROWSER_ACCOUNTS||! /^[a-f0-9]{64}$/.test(env.BROWSER_SESSION_SECRET||''))return json({error:'temporarily_unavailable'},503);
+  const clients=new Map([...await loadRegisteredClients(env),...configuredMcpClients(env)]);
+  if(!clients.size&&!dcr)return json({error:'temporarily_unavailable'},503);
+  if(url.pathname===base+'/register'&&request.method==='POST'&&!url.search){
+   if(!dcr)return json({error:'not_found'},404);
+   if(request.headers.get('content-type')?.split(';')[0]!=='application/json')return json({error:'invalid_client_metadata'},400);
+   const body=await readJsonLimited(request,8192);
+   const stub=env.BROWSER_ACCOUNTS.get(env.BROWSER_ACCOUNTS.idFromName('mcp:client-registry'));
+   const res=await stub.fetch(new Request('https://account.internal/mcp-registration/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}));
+   return json(await res.json(),res.status);
+  }
   if(request.method==='GET'&&!url.search&&url.pathname===MCP_METADATA_PATH)return json({resource:MCP_RESOURCE,authorization_servers:[origin],scopes_supported:MCP_SCOPES,bearer_methods_supported:['header']});
-  if(request.method==='GET'&&!url.search&&url.pathname===MCP_AUTH_METADATA_PATH)return json({issuer:origin,authorization_endpoint:origin+base+'/authorize',token_endpoint:origin+base+'/token',response_types_supported:['code'],grant_types_supported:['authorization_code','refresh_token'],token_endpoint_auth_methods_supported:['none'],code_challenge_methods_supported:['S256'],scopes_supported:MCP_SCOPES});
+  if(request.method==='GET'&&!url.search&&url.pathname===MCP_AUTH_METADATA_PATH)return json({issuer:origin,authorization_endpoint:origin+base+'/authorize',token_endpoint:origin+base+'/token',...(dcr?{registration_endpoint:origin+base+'/register'}:{}),response_types_supported:['code'],grant_types_supported:['authorization_code','refresh_token'],token_endpoint_auth_methods_supported:['none'],code_challenge_methods_supported:['S256'],scopes_supported:MCP_SCOPES});
   if(url.pathname===base+'/authorize'){
    if(!['GET','POST'].includes(request.method))return json({error:'invalid_request'},405);
    if(request.method==='POST'&&(request.headers.get('origin')!==origin||url.search))return json({error:'invalid_request'},400);
