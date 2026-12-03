@@ -1,7 +1,7 @@
 import {createBrowserAuth} from './browser-auth.js';
 import {readJsonLimited,PayloadTooLargeError} from './request-limits.js';
 const json=(body,status)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
-const routes=new Set(['pair/issue','pair/redeem','pair/revoke','job/create','job/get','job/cancel','job/claim','job/update','device/status']);
+const routes=new Set(['pair/list','pair/issue','pair/redeem','pair/revoke','job/create','job/get','job/cancel','job/claim','job/update','device/status']);
 export async function routeBrowserAccount(request,env){
  if(env.BROWSER_ACCOUNTS_ENABLED!=='true')return json({error:'BROWSER_ACCOUNTS_DISABLED'},404);
  if(!env.BROWSER_ACCOUNTS||!/^[a-f0-9]{64}$/.test(env.BROWSER_SESSION_SECRET||''))return json({error:'ACCOUNT_SERVICE_UNAVAILABLE'},503);
