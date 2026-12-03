@@ -25,7 +25,7 @@ export class BrowserMcpGrants{
  }
  registered(clientId,redirectUri){return this.clients.get(clientId)?.has(redirectUri)===true;}
  prefix(type){return 'mcp:'+this.owner+':'+type+':';}
- async issue({clientId,redirectUri,resource,scopes,codeChallenge},now){
+ async issue({clientId,redirectUri,resource,scopes,codeChallenge},now,{consumeConsent}={}){
   if(!this.registered(clientId,redirectUri)||resource!==this.resource||!validTime(now)||
    !Array.isArray(scopes)||!scopes.length||new Set(scopes).size!==scopes.length||scopes.some(s=>!MCP_SCOPES.includes(s))||
    !scopes.includes('browser:read')||typeof codeChallenge!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(codeChallenge))throw Error('Invalid grant');
@@ -34,6 +34,7 @@ export class BrowserMcpGrants{
    const entries=await tx.list({prefix:this.prefix('code'),limit:20});
    for(const [k,v] of entries)if(v.expiresAt<=now){await tx.delete(k);entries.delete(k);}
    if(entries.size>=20)throw Error('Grant limit');
+   if(consumeConsent!==undefined&&(typeof consumeConsent!=='function'||!await consumeConsent(tx)))throw Error('Consent unavailable');
    await tx.put(key,{clientId,redirectUri,resource,scopes:[...scopes],codeChallenge,expiresAt});
   });
   return {code:'c1.'+this.owner+'.'+code,expiresAt};
