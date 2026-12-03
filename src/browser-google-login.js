@@ -1,3 +1,4 @@
+import {validProviderCallback} from './browser-environment.js';
 // Google OAuth authorization-code flow. The caller must persist state/verifier,
 // bind them to the initiating browser, expire and atomically consume state before
 // exchange. Do not expose exchange directly as a public credential endpoint.
@@ -11,7 +12,7 @@ const tokenEndpoint='https://oauth2.googleapis.com/token';
 const userEndpoint='https://openidconnect.googleapis.com/v1/userinfo';
 export function createGoogleLogin({clientId,clientSecret,redirectUri,fetcher=fetch,now=Date.now}){
  if(typeof clientId!=='string'||!clientId.endsWith('.apps.googleusercontent.com')||clientId.length>256||
-  typeof clientSecret!=='string'||clientSecret.length<16||clientSecret.length>256||!allowedRedirects.has(redirectUri))throw Error('Google login configuration missing or invalid');
+  typeof clientSecret!=='string'||clientSecret.length<16||clientSecret.length>256||!validProviderCallback('google',redirectUri))throw Error('Google login configuration missing or invalid');
  async function begin(){
   const state=random(),verifier=random(),challenge=b64url(await crypto.subtle.digest('SHA-256',enc.encode(verifier)));
   const expiresAt=now()+300000;
