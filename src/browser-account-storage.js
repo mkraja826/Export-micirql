@@ -1,3 +1,4 @@
+import {betaAllows,requireBetaOwner} from './browser-beta-admission.js';
 import {SessionSecurity,securityEnabled} from './browser-session-security.js';
 import {InfrastructureGuard,InfrastructureLimitError} from './browser-infrastructure-guard.js';
 import {BrowserSubscriptions} from './browser-subscriptions.js';
@@ -27,6 +28,7 @@ export class BrowserAccountStorage {
   const sessionSecurity=new SessionSecurity(this.state.storage);
   const authenticate=async req=>{
    const identity=await localAuth.authenticate(req);
+   if(identity&&!betaAllows(this.env,identity.owner))return null;
    if(identity?.kind==='session'&&securityEnabled(this.env)&&!await sessionSecurity.verify(req.headers.get('authorization').slice(7),Date.now()))return null;
    return identity;
   };
@@ -34,7 +36,7 @@ export class BrowserAccountStorage {
    if(!securityEnabled(this.env)||request.method!=='POST')return new Response(null,{status:404});
    try{
     const identity=await localAuth.authenticate(request);
-    if(identity?.kind!=='session')return new Response(null,{status:401});
+    if(identity?.kind!=='session'||!betaAllows(this.env,identity.owner))return new Response(null,{status:401});
     const token=request.headers.get('authorization').slice(7),now=Date.now();
     const body=await readJsonLimited(request,8192);
     if(path==='/session/register'){await this.account(identity.owner);return Response.json(await sessionSecurity.register(token,Number(token.split('.')[3]),now));}
@@ -83,6 +85,7 @@ export class BrowserAccountStorage {
    try{
     const body=await readJsonLimited(request,8192),owner=body.owner,now=Date.now();
     if(typeof owner!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(owner))throw Error('Invalid owner');
+    requireBetaOwner(this.env,owner);
     const grants=new BrowserMcpGrants(this.state.storage,owner,{clients:new Map([...await loadRegisteredClients(this.env),...configuredMcpClients(this.env)])});
     if(['/mcp-grant/issue','/mcp-grant/list','/mcp-grant/revoke'].includes(path)){
      const identity=await authenticate(request);
@@ -152,6 +155,7 @@ export class BrowserAccountStorage {
   for(const [key,value] of entries)if(value.expiresAt<=Date.now())await this.state.storage.delete(key);
  }
  async account(owner){
+  requireBetaOwner(this.env,owner);
   if(typeof owner!=='string'||! /^[A-Za-z0-9_-]{1,128}$/.test(owner))throw Error('Invalid owner');
   await this.state.storage.transaction(async tx=>{
    const bound=await tx.get('account-owner');
