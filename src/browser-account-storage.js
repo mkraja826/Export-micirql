@@ -1,3 +1,4 @@
+import {buildMultiviewportReport} from './browser-multiviewport-report.js';
 import {buildMultipageReport} from './browser-multipage-report.js';
 import {buildCurrentTabReport,renderCurrentTabMarkdown} from './browser-professional-report.js';
 import {BrowserMcpClientRegistry,registrationPolicy,loadRegisteredClients} from './browser-mcp-client-registry.js';
@@ -80,6 +81,10 @@ export class BrowserAccountStorage {
      if(this.env.BROWSER_CURRENT_TAB_ENABLED==='true'&&body.action==='current-tab/multipage'&&identity.scopes.includes('browser:report')){
       const sources=await account.jobs.getMultipageSources(owner,identity.connectionId,args.ids,now);
       return Response.json({report:buildMultipageReport(sources)});
+     }
+     if(this.env.BROWSER_CURRENT_TAB_ENABLED==='true'&&body.action==='current-tab/multiviewport'&&identity.scopes.includes('browser:report')){
+      const sources=await account.jobs.getMultipageSources(owner,identity.connectionId,args.ids,now);
+      return Response.json({report:buildMultiviewportReport(sources)});
      }
      if(body.action==='pair/list')return Response.json({devices:await account.pairing.list(now)});
      if(body.action==='job/get')return Response.json({job:await account.jobs.get(owner,args.id)??null});
