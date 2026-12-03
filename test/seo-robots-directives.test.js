@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {metaNoindex,headerNoindex} from '../src/seo-robots-directives.js';
-import {inspectSeoHtml} from '../src/seo-inspector.js';
+import {headerNoindex} from '../src/seo-robots-directives.js';
+import {inspectSeoHtml,metaNoindex} from '../src/seo-inspector.js';
 import {createRestrictedQuickSeo} from '../src/browser-quick-seo.js';
 const url='https://example.com/';
 const wrap=(head='',body='')=>'<!doctype html><html lang="en"><head><title>Example page title</title>'+head+'</head><body><h1>Example</h1>'+body+'</body></html>';
