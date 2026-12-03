@@ -75,6 +75,12 @@ export class BrowserMcpGrants{
   if(!result)throw Error('Invalid refresh');
   return result;
  }
+ async recipient(tx,connection,now){
+  if(!connectionId(connection)||!validTime(now))return null;
+  const entries=await tx.list({prefix:this.prefix('access'),limit:20});
+  for(const g of entries.values())if(g.connectionId===connection&&g.refreshExpiresAt>now&&this.clients.has(g.clientId)&&g.scopes.includes('browser:inspect')&&g.scopes.includes('browser:report'))return {clientId:g.clientId,connectionId:connection};
+  return null;
+ }
  async list(now){
   if(!validTime(now))throw Error('Invalid time');
   return this.storage.transaction(async tx=>{
