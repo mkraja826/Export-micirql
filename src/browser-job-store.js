@@ -1,3 +1,5 @@
+import {validateCurrentTabEvidence} from './browser-current-tab-evidence.js';
+import {validatePublicInspectionUrl} from '../extension/local-job-executor.js';
 import {createJob,transitionJob} from './browser-job-lifecycle.js';
 // Storage adapter must provide serializable transaction(callback) with get/put/delete/list.
 // This module never trusts an owner supplied by an unauthenticated HTTP request.
@@ -21,6 +23,44 @@ export class BrowserJobStore {
    const entries=await tx.list({prefix:'job:'+job.owner+':',limit:this.maxJobs+1});
    if(entries.size>=this.maxJobs) throw Error('Job quota exceeded');
    await tx.put(key,job);return job;
+  });
+ }
+ async createCurrentTab({owner,id,url,connectionId,now}){
+  if(typeof connectionId!=='string'||!/^[a-f0-9]{32}$/.test(connectionId))throw Error('Invalid requesting connection');
+  const target=validatePublicInspectionUrl(url).href;
+  const job=createJob({owner,id,request:{tool:'health',url:target,maxPages:1},now});
+  job.mode='current-tab-summary';job.connectionId=connectionId;
+  const key=this.key(owner,id);
+  return this.storage.transaction(async tx=>{
+   const existing=await tx.get(key);
+   if(existing){
+    if(existing.mode!==job.mode||existing.connectionId!==connectionId||existing.request.url!==target)throw Error('Idempotency conflict');
+    return existing;
+   }
+   const entries=await tx.list({prefix:'job:'+owner+':',limit:this.maxJobs+1});
+   if(entries.size>=this.maxJobs)throw Error('Job quota exceeded');
+   await tx.put(key,job);return job;
+  });
+ }
+ async pendingCurrentTabs(owner,now){
+  if(!Number.isSafeInteger(now))throw Error('Invalid time');
+  const prefix=this.key(owner,'x').slice(0,-1);
+  return this.storage.transaction(async tx=>{
+   const entries=await tx.list({prefix,limit:this.maxJobs+1});
+   return [...entries.values()].filter(j=>j.mode==='current-tab-summary'&&j.state==='queued'&&j.expiresAt>now).map(j=>({id:j.id,url:j.request.url,revision:j.revision,expiresAt:j.expiresAt}));
+  });
+ }
+ async completeCurrentTab(owner,id,{revision,url,evidence,shareApproved},now){
+  if(shareApproved!==true)throw Error('Explicit evidence sharing approval required');
+  const summary=validateCurrentTabEvidence(evidence),target=validatePublicInspectionUrl(url).href;
+  const key=this.key(owner,id),resultRef=crypto.randomUUID();
+  return this.storage.transaction(async tx=>{
+   const job=await tx.get(key);
+   if(!job||job.mode!=='current-tab-summary'||job.state!=='queued'||job.revision!==revision||job.request.url!==target||now>=job.expiresAt)throw Error('Request unavailable');
+   const started=transitionJob(job,{owner,revision,action:'start',now});
+   const next=transitionJob(started,{owner,revision:started.revision,action:'complete',resultRef,now});
+   next.summary=summary;
+   await tx.put(key,next);return {id:next.id,state:next.state,revision:next.revision};
   });
  }
  async get(owner,id){return this.storage.transaction(tx=>tx.get(this.key(owner,id)));}
