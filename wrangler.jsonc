@@ -42,7 +42,8 @@
       "BROWSER_MCP_OAUTH_ENABLED": "false",
       "BROWSER_MCP_DCR_ENABLED": "false",
       "BROWSER_CURRENT_TAB_ENABLED": "false",
-      "BROWSER_USAGE_ENABLED": "false"
+      "BROWSER_USAGE_ENABLED": "false",
+      "BROWSER_INFRASTRUCTURE_GUARD_ENABLED": "false"
     }
   },
   "durable_objects": {
@@ -67,6 +68,7 @@
     "BROWSER_MCP_OAUTH_ENABLED": "false",
     "BROWSER_MCP_DCR_ENABLED": "false",
     "BROWSER_CURRENT_TAB_ENABLED": "false",
-    "BROWSER_USAGE_ENABLED": "false"
+    "BROWSER_USAGE_ENABLED": "false",
+    "BROWSER_INFRASTRUCTURE_GUARD_ENABLED": "false"
   }
 }
