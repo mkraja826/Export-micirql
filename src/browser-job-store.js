@@ -63,6 +63,20 @@ export class BrowserJobStore {
    await tx.put(key,next);return {id:next.id,state:next.state,revision:next.revision};
   });
  }
+ async listCurrentTabReports(owner,now){
+  if(!Number.isSafeInteger(now))throw Error('Invalid time');
+  const prefix=this.key(owner,'x').slice(0,-1);
+  return this.storage.transaction(async tx=>{
+   const entries=await tx.list({prefix,limit:this.maxJobs+1});
+   return [...entries.values()].filter(j=>j.owner===owner&&j.mode==='current-tab-summary'&&j.state==='completed'&&j.summary&&now-j.updatedAt<this.retentionMs)
+    .sort((a,b)=>b.updatedAt-a.updatedAt).slice(0,30).map(j=>({id:j.id,url:j.request.url,recordedAt:j.updatedAt}));
+  });
+ }
+ async getCurrentTabReport(owner,id,now){
+  const job=await this.get(owner,id);
+  if(!job||job.owner!==owner||job.mode!=='current-tab-summary'||job.state!=='completed'||!job.summary||now-job.updatedAt>=this.retentionMs)return null;
+  return {url:job.request.url,evidence:job.summary,observedAt:job.updatedAt};
+ }
  async get(owner,id){return this.storage.transaction(tx=>tx.get(this.key(owner,id)));}
  async update(owner,id,event){
   const key=this.key(owner,id);
