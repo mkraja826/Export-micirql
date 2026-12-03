@@ -26,7 +26,9 @@ export function createAccountGateway({authenticate,resolveAccount,now=Date.now})
    }
    if(identity.kind==='pairing'&&path==='/api/browser/pair/redeem')return reply(await account.pairing.redeem(body.code,body.deviceId,t));
    if(identity.kind==='device'&&await account.pairing.verify(identity.deviceId,identity.token,t)){
-    // Device job claims and results intentionally disabled until atomic lease enforcement exists.
+    // Only verified devices may claim and update jobs; lease fencing is enforced transactionally.
+    if(path==='/api/browser/job/claim')return reply(await account.leases.claim(body.id,identity.deviceId,t));
+    if(path==='/api/browser/job/update')return reply(await account.leases.update(body.id,identity.deviceId,body.fence,{action:body.action,revision:body.revision,progress:body.progress,resultRef:body.resultRef,errorCode:body.errorCode},t));
     if(path==='/api/browser/device/status')return reply({connected:true});
    }
    return reply({error:'FORBIDDEN'},403);
