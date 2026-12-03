@@ -112,9 +112,10 @@ jobLoad.addEventListener('click',()=>tabJobAction(async()=>{
  clearTabJob();pendingTabJobs=[];jobSelect.replaceChildren();
  const c=await getTabJobCredential(),result=await pairRequest('current-tab/pending',{},deviceHeaders(c));
  if(!Array.isArray(result.jobs)||result.jobs.length>100)throw Error('Invalid request list');
+ if(result.jobs.some(j=>typeof j.clientId!=='string'||!/^[a-f0-9]{32}$/.test(j.connectionId)))throw Error('Unverified requesting connection');
  pendingTabJobs=result.jobs;
  for(let i=0;i<pendingTabJobs.length;i++){
-  const j=pendingTabJobs[i],option=document.createElement('option');option.value=String(i);option.textContent=j.url+' — '+j.id;jobSelect.append(option);
+  const j=pendingTabJobs[i],option=document.createElement('option');option.value=String(i);option.textContent=j.url+' — '+j.clientId+' / '+j.connectionId;jobSelect.append(option);
  }
  jobStatus.textContent=pendingTabJobs.length?'Select a request and open its matching public page yourself.':'No pending requests.';
 }));
@@ -128,20 +129,20 @@ jobReview.addEventListener('click',()=>tabJobAction(async()=>{
  const scope=await tabJobInspector.prepare(tab?.id);
  if(scope.url!==job.url)throw Error('Current tab does not match requested URL.');
  selectedTabJob=job;tabJobCredential=c;tabJobApproval=scope;
- jobStatus.textContent='Review: '+scope.url+' — collect structural counts only. No sharing yet.';jobRun.hidden=false;
+ jobStatus.textContent='Review: '+scope.url+' — recipient '+job.clientId+' ('+job.connectionId+'). Collect structural counts only. No sharing yet.';jobRun.hidden=false;
 }));
 jobRun.addEventListener('click',()=>tabJobAction(async()=>{
  if(!tabJobApproval||!selectedTabJob||selectedTabJob.expiresAt<=Date.now())throw Error('Review the request again.');
  jobRun.hidden=true;
  tabJobReport=await tabJobInspector.inspect(tabJobApproval);tabJobApproval=null;
  jobEvidence.textContent=JSON.stringify(tabJobReport.evidence,null,2);
- jobStatus.textContent='Review the exact measurements above before sharing them. No data uploaded yet.';jobShare.hidden=false;
+ jobStatus.textContent='Share only with '+selectedTabJob.clientId+' ('+selectedTabJob.connectionId+'). Review the exact measurements above; no data uploaded yet.';jobShare.hidden=false;
 }));
 jobShare.addEventListener('click',()=>tabJobAction(async()=>{
  if(!tabJobReport||!selectedTabJob||!tabJobCredential||selectedTabJob.expiresAt<=Date.now())throw Error('Request unavailable.');
  const c=await getTabJobCredential();
  if(c.owner!==tabJobCredential.owner||c.deviceId!==tabJobCredential.deviceId||c.token!==tabJobCredential.token)throw Error('Browser pairing changed.');
- const result=await pairRequest('current-tab/complete',{id:selectedTabJob.id,revision:selectedTabJob.revision,url:tabJobReport.url,evidence:tabJobReport.evidence,shareApproved:true},deviceHeaders(c));
+ const result=await pairRequest('current-tab/complete',{id:selectedTabJob.id,revision:selectedTabJob.revision,connectionId:selectedTabJob.connectionId,url:tabJobReport.url,evidence:tabJobReport.evidence,shareApproved:true},deviceHeaders(c));
  if(result.id!==selectedTabJob.id||result.state!=='completed')throw Error('Sharing not confirmed.');
  clearTabJob();pendingTabJobs=[];jobSelect.replaceChildren();jobStatus.textContent='Measurements shared. The requesting AI connection can retrieve the partial report.';
 }));
