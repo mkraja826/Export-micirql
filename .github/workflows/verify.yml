@@ -18,7 +18,7 @@ jobs:
         run: npm test
       - name: Install browser QA dependencies
         run: |
-          npm install --no-package-lock --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
       - name: Install PDF preflight and render tools
         run: sudo apt-get install -y -qq poppler-utils
