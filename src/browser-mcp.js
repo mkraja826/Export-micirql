@@ -1,3 +1,4 @@
+import {authenticateBrowserRequest} from './browser-session-security.js';
 import {requireKnownOwner,publicGuard} from './browser-infrastructure-guard.js';
 import {createBrowserAuth} from './browser-auth.js';
 import {routeBrowserAccount} from './browser-account-router.js';
@@ -55,7 +56,7 @@ export async function routeBrowserMcp(request,env){
    if(identity?.kind!=='mcp'||identity.owner!==owner||!identity.scopes.includes('browser:read'))return unauthorized();
   }catch{return unauthorized();}
  }else{
-  identity=await auth.authenticate(request);
+  identity=await authenticateBrowserRequest(env,request);
   if(identity?.kind!=='session')return unauthorized();
  }
  if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')return response({error:'INVALID_CONTENT_TYPE'},415);
