@@ -21,6 +21,7 @@ export class CheckoutBindings{
    const old=await tx.get(key);
    if(old){
     if(old.state==='bound')throw Error('Replacement subscription workflow required');
+    if(['creating','manual_review'].includes(old.state))throw Error('Checkout creation requires reconciliation');
     if(old.state==='pending'&&old.expiresAt>now){
      if(old.sku!==sku)throw Error('Checkout already pending');
      return old;
@@ -28,6 +29,35 @@ export class CheckoutBindings{
    }else if((await tx.list({prefix:'checkout:',limit:this.maxAccounts})).size>=this.maxAccounts)throw Error('Checkout registry capacity');
    const intent={owner,intentId,sku,...price,state:'pending',createdAt:now,expiresAt:now+900000,mode:'test'};
    await tx.put(key,intent);return intent;
+  });
+ }
+ // Reserve exactly one provider creation attempt. An ambiguous external write
+ // is never automatically retried, even after the original intent expires.
+ async reserveCreation(owner,intentId,now){
+  if(!id(owner)||!/^[a-f0-9]{32}$/.test(intentId)||!time(now))throw Error('Invalid creation reservation');
+  return this.storage.transaction(async tx=>{
+   const key='checkout:'+owner,r=await tx.get(key);
+   if(r?.owner!==owner||r.intentId!==intentId||r.state!=='pending'||now<r.createdAt||now>=r.expiresAt)throw Error('Checkout unavailable');
+   const next={...r,state:'creating',creationStartedAt:now};
+   await tx.put(key,next);return next;
+  });
+ }
+ async finishCreation(owner,intentId,providerResult,now){
+  if(!id(owner)||!/^[a-f0-9]{32}$/.test(intentId)||!time(now)||!providerId(providerResult?.subscriptionId,'sub_')||!providerId(providerResult?.priceId,'plan_'))throw Error('Invalid creation result');
+  return this.storage.transaction(async tx=>{
+   const key='checkout:'+owner,r=await tx.get(key),reverse='checkout-sub:'+providerResult.subscriptionId;
+   if(r?.owner!==owner||r.intentId!==intentId||r.state!=='creating'||r.priceId!==providerResult.priceId||now<r.creationStartedAt||await tx.get(reverse))throw Error('Creation binding mismatch');
+   const next={...r,state:'bound',subscriptionId:providerResult.subscriptionId,boundAt:now};
+   await tx.put(key,next);await tx.put(reverse,{owner,intentId});return next;
+  });
+ }
+ async markCreationUncertain(owner,intentId,now){
+  if(!id(owner)||!/^[a-f0-9]{32}$/.test(intentId)||!time(now))throw Error('Invalid creation outcome');
+  return this.storage.transaction(async tx=>{
+   const key='checkout:'+owner,r=await tx.get(key);
+   if(r?.owner!==owner||r.intentId!==intentId||r.state!=='creating'||now<r.creationStartedAt)throw Error('Creation reservation unavailable');
+   await tx.put(key,{...r,state:'manual_review',reviewRequiredAt:now});
+   return {state:'manual_review',retryAllowed:false};
   });
  }
  // Called only with the provider response to a server-created subscription.
