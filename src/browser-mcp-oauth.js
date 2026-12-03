@@ -1,3 +1,4 @@
+import {authenticateBrowserRequest,securityEnabled,sessionCall,sealContinuation} from './browser-session-security.js';
 import {requireKnownOwner,publicGuard} from './browser-infrastructure-guard.js';
 import {registrationPolicy,loadRegisteredClients} from './browser-mcp-client-registry.js';
 import {readJsonLimited} from './request-limits.js';
@@ -67,14 +68,22 @@ export async function routeMcpOAuth(request,env){
    const params=request.method==='GET'?url.searchParams:await form(request),grant=authorization(params,clients);
    const session=readLoginCookie(request,'__Host-micirql-session');
    const auth=createBrowserAuth({sessionSecret:env.BROWSER_SESSION_SECRET});
-   const identity=session?await auth.authenticate(new Request(origin,{headers:{Authorization:'Bearer '+session}})):null;
+   const identity=session?await authenticateBrowserRequest(env,new Request(origin,{headers:{Authorization:'Bearer '+session}})):null;
+   if(identity?.kind!=='session'&&securityEnabled(env)&&request.method==='GET'){
+    const canonical=new URLSearchParams({client_id:grant.clientId,redirect_uri:grant.redirectUri,resource:grant.resource,state:grant.state,code_challenge:grant.codeChallenge,scope:grant.scopes.join(' '),response_type:'code',code_challenge_method:'S256'});
+    const resume=await sealContinuation(base+'/authorize?'+canonical,env.BROWSER_SESSION_SECRET,Date.now());
+    return new Response(null,{status:303,headers:{...safe,Location:'/api/browser/login','Set-Cookie':'__Host-micirql-resume='+resume+'; Path=/; Max-Age=600; Secure; HttpOnly; SameSite=Lax'}});
+   }
    if(identity?.kind!=='session')return html('<h1>Sign in required</h1><p><a href="/api/browser/login">Sign in to MiCirql</a>, then restart the connection from your AI client.</p>',401);
    if(request.method==='GET'){
+    const consent=securityEnabled(env)?await sessionCall(env,identity.owner,session,'consent/create',{grant}):null;
     const fields=['client_id','redirect_uri','resource','state','code_challenge','scope','response_type','code_challenge_method'].map(k=>'<input type="hidden" name="'+k+'" value="'+esc(params.get(k))+'">').join('');
-    return html('<h1>Connect an AI assistant</h1><p>Client: '+esc(grant.clientId)+'</p><p>Permissions: '+esc(grant.scopes.join(', '))+'</p><p>Callback: '+esc(grant.redirectUri)+'</p><p>'+esc(env.BROWSER_CURRENT_TAB_ENABLED==='true'&&grant.scopes.includes('browser:report')?'This connection may retrieve structural measurements explicitly shared with it. Inspection requires separate approval in the browser extension; no automatic navigation, raw page content or screenshots are shared.':'Website evidence sharing is not enabled for this connection.')+'</p><p>Remote automatic browser execution is disabled.</p><form method="post" action="'+base+'/authorize">'+fields+'<button name="decision" value="allow">Allow connection</button><button name="decision" value="deny">Deny</button></form>');
+    return html('<h1>Connect an AI assistant</h1><p>Client: '+esc(grant.clientId)+'</p><p>Permissions: '+esc(grant.scopes.join(', '))+'</p><p>Callback: '+esc(grant.redirectUri)+'</p><p>'+esc(env.BROWSER_CURRENT_TAB_ENABLED==='true'&&grant.scopes.includes('browser:report')?'This connection may retrieve structural measurements explicitly shared with it. Inspection requires separate approval in the browser extension; no automatic navigation, raw page content or screenshots are shared.':'Website evidence sharing is not enabled for this connection.')+'</p><p>Remote automatic browser execution is disabled.</p><form method="post" action="'+base+'/authorize">'+fields+(consent?'<input type="hidden" name="consent_challenge" value="'+esc(consent.challenge)+'">':'')+'<button name="decision" value="allow">Allow connection</button><button name="decision" value="deny">Deny</button></form>');
    }
    const decision=one(params,'decision'),destination=new URL(grant.redirectUri);
    destination.searchParams.set('state',grant.state);destination.searchParams.set('iss',origin);
+   if(!['allow','deny'].includes(decision))throw Error('Invalid consent');
+   if(securityEnabled(env)&&!(await sessionCall(env,identity.owner,session,'consent/consume',{grant,challenge:one(params,'consent_challenge')})).consumed)throw Error('Consent unavailable');
    if(decision==='deny')destination.searchParams.set('error','access_denied');
    else if(decision==='allow'){
     const {code}=await account(env,identity.owner,'issue',{grant},session);destination.searchParams.set('code',code);
