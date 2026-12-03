@@ -59,3 +59,16 @@ The operator-only recovery adapter can adopt a known existing unpaid test subscr
 This is deliberately narrow recovery, not a provider-side uniqueness proof or an automatic orphan search. An operator must independently identify the correct sandbox merchant and subscription; a provider note alone is not proof of identity. Paid, active, cancelled or ambiguous subscriptions remain manual review. If a provider response changes between lookup and binding, later payment reconciliation must independently verify authoritative state. There is no automatic clearing of a reservation if the subscription was never created. The 60-second minimum is provisional and is not a guarantee that a stalled transport has stopped.
 
 Tests use fixture provider responses, transactional storage and real binding logic. Live sandbox merchant acceptance, verified orphan discovery, operator authentication, subscription replacement, refund/dispute processing and checkout UI are still pending. No production changes or provider calls were made.
+
+## Refund and dispute safeguards (Build 67)
+
+The signature verifier now recognizes payment.dispute.* events in addition to existing two-segment event names. It extracts only bounded refund/dispute IDs and payment references from the authenticated body, with conflicting payment references rejected for routing. The durable event queue retains those hints. Refund and dispute events go to manual review even when a subscription ID is present; they cannot complete the normal paid-period reconciliation path or be marked positively reconciled. Missing references remain review items, not evidence of a successful payment.
+
+The internal read-only test-mode adverse reader verifies the payment against trusted existing subscription and invoice bindings and fetches the exact refund or dispute by ID. It checks entity IDs, payment association, amounts and currency. Only bounded normalized evidence is returned. It never creates a refund, accepts a dispute, clears risk, changes an entitlement or closes a queue item. A closed, won or failed provider event alone is insufficient to clear all risk. The operator must obtain registry records independently; neither arbitrary client data nor a signed event by itself proves ownership.
+
+Fixtures cover authenticated three-segment dispute events, conflicts, manual-review enforcement, provider mismatches and read-only lookup. The reader is not wired to automatic payment-to-invoice discovery or a durable operator workflow, and does not scan for historical or unreported adverse events. Real sandbox acceptance, full refund/dispute history reconciliation, live entitlement suspension/restoration policy and replacement subscriptions remain pending. No live credentials or provider requests were used.
+
+Provider references:
+- https://razorpay.com/docs/api/refunds/fetch-with-id/
+- https://razorpay.com/docs/api/disputes/
+- https://razorpay.com/docs/webhooks/disputes/
