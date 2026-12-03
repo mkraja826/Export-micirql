@@ -27,15 +27,15 @@ export class QuickAuditBudget{
 // The target denotes a synthetic document, never a request to the staging host.
 export const CONTROLLED_FIXTURE_TARGET='https://beta.micirql.com/quick-seo-fixture';
 const fixtureHtml='<!doctype html><html lang="en"><head><title>MiCirql controlled test document</title><meta name="description" content="Synthetic commissioning sample"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><main><h1>Controlled fixture</h1><img src="/fixture-image.png"><p>Test only. No public page was fetched.</p></main></body></html>';
-export function createControlledQuickAudit({storage,budgetStorage,env,owner,clients,now=Date.now}){
+export function createControlledQuickAudit({storage,budgetStorage,reserveBudget,env,owner,clients,now=Date.now}){
  const owners=betaOwners(env);
- if(env.BROWSER_ENVIRONMENT!=='staging'||!(owners instanceof Set)||!owners.has(owner)||storage===budgetStorage||typeof budgetStorage?.transaction!=='function')throw Error('Separate shared staging budget required');
- const budget=new QuickAuditBudget(budgetStorage);
+ if(env.BROWSER_ENVIRONMENT!=='staging'||!(owners instanceof Set)||!owners.has(owner)||storage===budgetStorage||((typeof budgetStorage?.transaction==='function')===(typeof reserveBudget==='function')))throw Error('Separate shared staging budget required');
+ const reserve=reserveBudget??(t=>new QuickAuditBudget(budgetStorage).reserve(t));
  const bytes=new TextEncoder().encode(fixtureHtml);
  if(bytes.length>QUICK_AUDIT_MAX_BYTES)throw Error('Fixture too large');
  const service=createQuickAuditService({storage,env,owner,clients,approvedTargets:[CONTROLLED_FIXTURE_TARGET],now,egressFetch:async(url,options)=>{
   if(url!==CONTROLLED_FIXTURE_TARGET||options?.method!=='GET'||options.redirect!=='error'||options.credentials!=='omit'||!options.signal||options.signal.aborted)throw Error('Controlled request rejected');
-  await budget.reserve(now());
+  await reserve(now());
   if(options.signal.aborted)throw Error('Controlled request aborted');
   return new Response(bytes.slice(),{status:200,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
  }});
