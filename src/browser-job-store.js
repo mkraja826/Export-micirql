@@ -1,12 +1,13 @@
+import {BrowserUsage} from './browser-usage.js';
 import {validateCurrentTabEvidence} from './browser-current-tab-evidence.js';
 import {validatePublicInspectionUrl} from '../extension/local-job-executor.js';
 import {createJob,transitionJob} from './browser-job-lifecycle.js';
 // Storage adapter must provide serializable transaction(callback) with get/put/delete/list.
 // This module never trusts an owner supplied by an unauthenticated HTTP request.
 export class BrowserJobStore {
- constructor(storage,{maxJobs=100,retentionMs=86400000}={}){
+ constructor(storage,{maxJobs=100,retentionMs=86400000,usageEnabled=false}={}){
   if(!Number.isInteger(maxJobs)||maxJobs<1||maxJobs>1000||!Number.isSafeInteger(retentionMs)||retentionMs<1000) throw Error('Invalid storage limits');
-  this.storage=storage;this.maxJobs=maxJobs;this.retentionMs=retentionMs;
+  this.storage=storage;this.usage=usageEnabled?new BrowserUsage(storage):null;this.maxJobs=maxJobs;this.retentionMs=retentionMs;
  }
  key(owner,id){
   if(![owner,id].every(v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v))) throw Error('Invalid identifier');
@@ -39,6 +40,7 @@ export class BrowserJobStore {
    }
    const entries=await tx.list({prefix:'job:'+owner+':',limit:this.maxJobs+1});
    if(entries.size>=this.maxJobs)throw Error('Job quota exceeded');
+   if(this.usage)await this.usage.consume(tx,owner,'request',now);
    await tx.put(key,job);return job;
   });
  }
@@ -60,6 +62,7 @@ export class BrowserJobStore {
    const started=transitionJob(job,{owner,revision,action:'start',now});
    const next=transitionJob(started,{owner,revision:started.revision,action:'complete',resultRef,now});
    next.summary=summary;
+   if(this.usage)await this.usage.consume(tx,owner,'complete',now);
    await tx.put(key,next);return {id:next.id,state:next.state,revision:next.revision};
   });
  }
