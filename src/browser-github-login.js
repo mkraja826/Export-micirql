@@ -1,3 +1,4 @@
+import {validProviderCallback} from './browser-environment.js';
 // GitHub OAuth login only: no repository, organization or write scopes.
 import {readJsonLimited} from './request-limits.js';
 const enc=new TextEncoder();
@@ -6,7 +7,7 @@ const random=()=>b64url(crypto.getRandomValues(new Uint8Array(32)));
 const callback='https://tools.micirql.com/api/browser/login/github/callback';
 export function createGithubLogin({clientId,clientSecret,redirectUri=callback,fetcher=fetch,now=Date.now}){
  if(typeof clientId!=='string'||!/^[A-Za-z0-9_-]{8,128}$/.test(clientId)||
-  typeof clientSecret!=='string'||clientSecret.length<16||clientSecret.length>256||redirectUri!==callback)throw Error('Invalid GitHub login configuration');
+  typeof clientSecret!=='string'||clientSecret.length<16||clientSecret.length>256||!validProviderCallback('github',redirectUri))throw Error('Invalid GitHub login configuration');
  async function begin(){
   const state=random(),verifier=random(),challenge=b64url(await crypto.subtle.digest('SHA-256',enc.encode(verifier)));
   const url=new URL('https://github.com/login/oauth/authorize');
