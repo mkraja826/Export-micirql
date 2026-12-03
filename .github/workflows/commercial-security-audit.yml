@@ -1,0 +1,32 @@
+name: Commercial dependency audit
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Resolve dependencies without running lifecycle scripts
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Audit full dependency tree
+        run: |
+          mkdir -p dist/security-audit
+          cp package-lock.json dist/security-audit/resolved-package-lock.json
+          npm audit --audit-level=high --json > dist/security-audit/npm-audit.json
+      - name: Preserve dependency audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: commercial-dependency-audit
+          path: dist/security-audit/
+          if-no-files-found: error
+          retention-days: 14
