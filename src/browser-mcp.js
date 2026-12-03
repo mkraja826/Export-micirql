@@ -1,10 +1,10 @@
+import {browserOrigin} from './browser-environment.js';
 import {requireBetaOwner} from './browser-beta-admission.js';
 import {authenticateBrowserRequest} from './browser-session-security.js';
 import {requireKnownOwner,publicGuard} from './browser-infrastructure-guard.js';
 import {routeBrowserAccount} from './browser-account-router.js';
 import {validateBrowserJob,TOOL_IDS,VIEWPORTS} from './browser-job-contract.js';
 import {readJsonLimited,PayloadTooLargeError} from './request-limits.js';
-const origin='https://tools.micirql.com';
 const idSchema={type:'string',pattern:'^[A-Za-z0-9_-]{1,128}$'};
 const schema=(properties,required=[])=>({type:'object',properties,required,additionalProperties:false});
 const tools=[
@@ -40,7 +40,7 @@ function publicJob(job,owner,reportAllowed=false){
 }
 export async function routeBrowserMcp(request,env){
  if(env.BROWSER_MCP_ENABLED!=='true'||env.BROWSER_ACCOUNTS_ENABLED!=='true')return response({error:'BROWSER_MCP_DISABLED'},404);
- const url=new URL(request.url);
+ const origin=browserOrigin(env),url=new URL(request.url);
  if(url.origin!==origin||url.pathname!=='/mcp/browser'||url.search)return response({error:'NOT_FOUND'},404);
  if(request.headers.has('origin')&&request.headers.get('origin')!==origin)return response({error:'ORIGIN_DENIED'},403);
  if(request.method!=='POST')return new Response(null,{status:405,headers:{Allow:'POST','Cache-Control':'no-store'}});
@@ -48,7 +48,7 @@ export async function routeBrowserMcp(request,env){
  const limited=await publicGuard(env,'mcp');if(limited)return limited;
  let identity,accessToken,stub;
  const oauth=env.BROWSER_MCP_OAUTH_ENABLED==='true';
- const unauthorized=()=>response({error:'UNAUTHORIZED'},401,{'WWW-Authenticate':oauth?'Bearer resource_metadata="https://tools.micirql.com/.well-known/oauth-protected-resource/mcp/browser", scope="'+(env.BROWSER_CURRENT_TAB_ENABLED==='true'?'browser:read browser:inspect browser:report':'browser:read')+'"':'Bearer realm="MiCirql Browser MCP"'});
+ const unauthorized=()=>response({error:'UNAUTHORIZED'},401,{'WWW-Authenticate':oauth?'Bearer resource_metadata="'+origin+'/.well-known/oauth-protected-resource/mcp/browser", scope="'+(env.BROWSER_CURRENT_TAB_ENABLED==='true'?'browser:read browser:inspect browser:report':'browser:read')+'"':'Bearer realm="MiCirql Browser MCP"'});
  if(oauth){
   const match=/^Bearer (m1\.([A-Za-z0-9_-]{1,128})\.[a-f0-9]{64})$/.exec(request.headers.get('authorization')||'');
   if(!match)return unauthorized();
