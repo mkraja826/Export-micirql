@@ -59,13 +59,22 @@ async function reportPanel(env,identity,token){
  }).join('');
  return '<h2>Recent inspection reports</h2><p>Up to 30 completed reports within the 24-hour access window. Save a local copy for your records.</p><ul>'+(rows||'<li>No reports available.</li>')+'</ul>';
 }
+async function usagePanel(env,identity,token){
+ if(env.BROWSER_USAGE_ENABLED!=='true')return '<h2>Subscription and usage</h2><p>Not available yet.</p>';
+ const object=env.BROWSER_ACCOUNTS.get(env.BROWSER_ACCOUNTS.idFromName(identity.owner));
+ const res=await object.fetch(new Request('https://account.internal/api/browser/usage/get',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:'{}'}));
+ if(!res.ok)throw Error('Usage unavailable');
+ const u=await res.json();
+ return '<h2>Subscription and usage</h2><p>Plan: '+escapeHtml(u.plan)+'</p><p>Accepted reports: '+escapeHtml(u.completed)+' / '+escapeHtml(u.limit)+'</p><p>Remaining: '+escapeHtml(u.remaining)+'</p><p>Requests: '+escapeHtml(u.requested)+' / '+escapeHtml(u.requestLimit)+'</p><p>Resets: '+escapeHtml(new Date(u.resetsAt).toISOString())+'</p><p>Billing is not connected.</p>';
+}
 async function dashboard(env,identity,token,invitation){
  const {devices}=await accountCall(env,identity,token,'list');
  const connections=await connectionPanel(env,identity,token);
  const reports=await reportPanel(env,identity,token);
+ const usage=await usagePanel(env,identity,token);
  const rows=devices.map(d=>'<li><code>'+escapeHtml(d.deviceId)+'</code><p>Credential expires '+escapeHtml(new Date(d.expiresAt).toISOString())+'</p><form method="post" action="'+base+'/device/revoke"><input type="hidden" name="deviceId" value="'+escapeHtml(d.deviceId)+'"><button>Revoke device</button></form></li>').join('');
  const invite=invitation?'<p>Copy your account ID and one-time code into the MiCirql extension. The code expires in five minutes. Do not share it.</p><label>Account ID <input readonly value="'+escapeHtml(identity.owner)+'"></label><label>Pairing code <input readonly value="'+escapeHtml(invitation.code)+'"></label>':'';
- return html('<h1>MiCirql account</h1><p>You are signed in.</p><h2>Paired devices ('+devices.length+'/5)</h2><ul>'+(rows||'<li>No active device credentials.</li>')+'</ul><form method="post" action="'+base+'/device/issue"><button>Generate pairing code</button></form>'+invite+connections+reports+'<h2>Subscription and usage</h2><p>Not available yet.</p><form method="post" action="'+base+'/logout"><button>Sign out</button></form>');
+ return html('<h1>MiCirql account</h1><p>You are signed in.</p><h2>Paired devices ('+devices.length+'/5)</h2><ul>'+(rows||'<li>No active device credentials.</li>')+'</ul><form method="post" action="'+base+'/device/issue"><button>Generate pairing code</button></form>'+invite+connections+reports+usage+'<form method="post" action="'+base+'/logout"><button>Sign out</button></form>');
 }
 export async function routeBrowserLogin(request,env,{fetcher=fetch}={}){
  const url=new URL(request.url);
