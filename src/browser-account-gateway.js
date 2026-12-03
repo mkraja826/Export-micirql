@@ -1,0 +1,35 @@
+// Authentication is injected by the host and must validate account sessions.
+// Device tokens are scoped to a single account and cannot issue invitations.
+export function createAccountGateway({authenticate,resolveAccount,now=Date.now}){
+ return async function handle(request){
+  const path=new URL(request.url).pathname;
+  if(!path.startsWith('/api/browser/'))return new Response(null,{status:404});
+  if(request.method!=='POST')return new Response(null,{status:405});
+  const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
+  try{
+   const identity=await authenticate(request);
+   if(!identity||typeof identity.owner!=='string')return reply({error:'UNAUTHORIZED'},401);
+   const raw=await request.text();
+   if(new TextEncoder().encode(raw).length>16384)return reply({error:'TOO_LARGE'},413);
+   const body=JSON.parse(raw);
+   if(!body||typeof body!=='object'||Array.isArray(body))return reply({error:'INVALID_REQUEST'},400);
+   const account=await resolveAccount(identity.owner);
+   const t=now();
+   if(identity.kind==='session'){
+    switch(path){
+     case '/api/browser/pair/issue':return reply(await account.pairing.issue(t));
+     case '/api/browser/pair/revoke':await account.pairing.revoke(body.deviceId);return reply({ok:true});
+     case '/api/browser/job/create':return reply(await account.jobs.create({owner:identity.owner,id:body.id,request:body.request,now:t}));
+     case '/api/browser/job/get':return reply({job:await account.jobs.get(identity.owner,body.id)??null});
+     case '/api/browser/job/cancel':return reply(await account.jobs.update(identity.owner,body.id,{action:'cancel',revision:body.revision,now:t}));
+    }
+   }
+   if(identity.kind==='pairing'&&path==='/api/browser/pair/redeem')return reply(await account.pairing.redeem(body.code,body.deviceId,t));
+   if(identity.kind==='device'&&await account.pairing.verify(identity.deviceId,identity.token,t)){
+    // Device job claims and results intentionally disabled until atomic lease enforcement exists.
+    if(path==='/api/browser/device/status')return reply({connected:true});
+   }
+   return reply({error:'FORBIDDEN'},403);
+  }catch{return reply({error:'REQUEST_REJECTED'},400);}
+ };
+}
