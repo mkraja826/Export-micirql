@@ -75,7 +75,7 @@ export class BrowserAccountStorage {
      const identity=await grants.verify(body.accessToken,MCP_RESOURCE,now);
      if(!identity?.scopes.includes('browser:read'))return new Response(null,{status:401});
      if(path==='/mcp-grant/verify')return Response.json(identity);
-     if(this.env.BROWSER_INFRASTRUCTURE_GUARD_ENABLED==='true')await new InfrastructureGuard(this.state.storage).consume('authenticated',now);
+     if(this.env.BROWSER_INFRASTRUCTURE_GUARD_ENABLED==='true'){await new InfrastructureGuard(this.state.storage).consume('authenticated',now);await this.scheduleMaintenance();}
      const account=await this.account(owner),args=body.args||{};
      if(this.env.BROWSER_CURRENT_TAB_ENABLED==='true'&&body.action==='current-tab/create'&&identity.scopes.includes('browser:inspect')&&identity.scopes.includes('browser:report')){
       const job=await account.jobs.createCurrentTab({owner,id:args.id,url:args.url,connectionId:identity.connectionId,now});
@@ -110,10 +110,22 @@ export class BrowserAccountStorage {
    return new Response(null,{status:404});
   }
   const auth=createBrowserAuth({sessionSecret:this.env.BROWSER_SESSION_SECRET});
-  return createAccountGateway({authenticate:auth.authenticate,resolveAccount:owner=>this.account(owner),currentTabEnabled:this.env.BROWSER_CURRENT_TAB_ENABLED==='true',usageEnabled:this.env.BROWSER_USAGE_ENABLED==='true',guard:this.env.BROWSER_INFRASTRUCTURE_GUARD_ENABLED==='true'?()=>new InfrastructureGuard(this.state.storage).consume('authenticated',Date.now()):null})(request);
+  return createAccountGateway({authenticate:auth.authenticate,resolveAccount:owner=>this.account(owner),currentTabEnabled:this.env.BROWSER_CURRENT_TAB_ENABLED==='true',usageEnabled:this.env.BROWSER_USAGE_ENABLED==='true',guard:this.env.BROWSER_INFRASTRUCTURE_GUARD_ENABLED==='true'?async()=>{await new InfrastructureGuard(this.state.storage).consume('authenticated',Date.now());await this.scheduleMaintenance();}:null})(request);
+ }
+ async scheduleMaintenance(){
+  const storage=this.state.storage;
+  const next=await storage.getAlarm();
+  if(next===null)await storage.setAlarm(Date.now()+3600000);
  }
  async alarm(){
-  // Only OAuth attempt records are expired here; account data is never deleted.
+  const storage=this.state.storage;
+  const owner=await storage.get('account-owner');
+  if(owner&&this.env.BROWSER_INFRASTRUCTURE_GUARD_ENABLED==='true'){
+   const result=await new BrowserJobStore(storage,{maintenanceEnabled:true}).maintain(owner,Date.now());
+   if(result.remaining)await storage.setAlarm(Date.now()+3600000);
+   return;
+  }
+  // Login-only objects retain their existing expiration behavior.
   const entries=await this.state.storage.list({prefix:'login:'});
   for(const [key,value] of entries)if(value.expiresAt<=Date.now())await this.state.storage.delete(key);
  }
@@ -124,6 +136,6 @@ export class BrowserAccountStorage {
    if(bound!==undefined&&bound!==owner)throw Error('Account mismatch');
    if(bound===undefined)await tx.put('account-owner',owner);
   });
-  return {jobs:new BrowserJobStore(this.state.storage,{usageEnabled:this.env.BROWSER_USAGE_ENABLED==='true'}),usage:new BrowserUsage(this.state.storage),subscriptions:new BrowserSubscriptions(this.state.storage),pairing:new BrowserPairing(this.state.storage,owner),leases:new BrowserJobLeases(this.state.storage,owner)};
+  return {jobs:new BrowserJobStore(this.state.storage,{usageEnabled:this.env.BROWSER_USAGE_ENABLED==='true',maintenanceEnabled:this.env.BROWSER_INFRASTRUCTURE_GUARD_ENABLED==='true'}),usage:new BrowserUsage(this.state.storage),subscriptions:new BrowserSubscriptions(this.state.storage),pairing:new BrowserPairing(this.state.storage,owner),leases:new BrowserJobLeases(this.state.storage,owner)};
  }
 }
