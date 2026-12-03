@@ -15,11 +15,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Resolve dependencies without running lifecycle scripts
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-      - name: Record public npm lockfile candidate
-        run: |
-          node -e 'const fs=require("node:fs"),crypto=require("node:crypto");const raw=fs.readFileSync("package-lock.json");const p=JSON.parse(raw);for(const [name,v] of Object.entries(p.packages)){if(name&&(!v.resolved||!v.resolved.startsWith("https://registry.npmjs.org/")||!v.integrity||v.link))throw Error("Unexpected dependency source: "+name);}const b64=raw.toString("base64");console.log("LOCK_SHA256 "+crypto.createHash("sha256").update(raw).digest("hex"));for(let i=0;i<b64.length;i+=3000)console.log("LOCK_CHUNK "+String(i/3000).padStart(5,"0")+" "+b64.slice(i,i+3000));console.log("LOCK_END "+Math.ceil(b64.length/3000));'
+      - name: Install exact committed dependency tree without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Audit full dependency tree
         run: |
           mkdir -p dist/security-audit
