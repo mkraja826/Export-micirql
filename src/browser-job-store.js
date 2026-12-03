@@ -5,9 +5,9 @@ import {createJob,transitionJob} from './browser-job-lifecycle.js';
 // Storage adapter must provide serializable transaction(callback) with get/put/delete/list.
 // This module never trusts an owner supplied by an unauthenticated HTTP request.
 export class BrowserJobStore {
- constructor(storage,{maxJobs=100,retentionMs=86400000,usageEnabled=false}={}){
+ constructor(storage,{maxJobs=100,retentionMs=86400000,usageEnabled=false,maintenanceEnabled=false}={}){
   if(!Number.isInteger(maxJobs)||maxJobs<1||maxJobs>1000||!Number.isSafeInteger(retentionMs)||retentionMs<1000) throw Error('Invalid storage limits');
-  this.storage=storage;this.usage=usageEnabled?new BrowserUsage(storage):null;this.maxJobs=maxJobs;this.retentionMs=retentionMs;
+  this.storage=storage;this.maintenanceEnabled=maintenanceEnabled;this.usage=usageEnabled?new BrowserUsage(storage):null;this.maxJobs=maxJobs;this.retentionMs=retentionMs;
  }
  key(owner,id){
   if(![owner,id].every(v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v))) throw Error('Invalid identifier');
@@ -21,7 +21,7 @@ export class BrowserJobStore {
     if(JSON.stringify(existing.request)!==JSON.stringify(job.request)) throw Error('Idempotency conflict');
     return existing;
    }
-   const entries=await tx.list({prefix:'job:'+job.owner+':',limit:this.maxJobs+1});
+   const entries=await this.capacityEntries(tx,job.owner,input.now);
    if(entries.size>=this.maxJobs) throw Error('Job quota exceeded');
    await tx.put(key,job);return job;
   });
@@ -38,11 +38,26 @@ export class BrowserJobStore {
     if(existing.mode!==job.mode||existing.connectionId!==connectionId||existing.request.url!==target)throw Error('Idempotency conflict');
     return existing;
    }
-   const entries=await tx.list({prefix:'job:'+owner+':',limit:this.maxJobs+1});
+   const entries=await this.capacityEntries(tx,owner,now);
    if(entries.size>=this.maxJobs)throw Error('Job quota exceeded');
    if(this.usage)await this.usage.consume(tx,owner,'request',now);
    await tx.put(key,job);return job;
   });
+ }
+ async capacityEntries(tx,owner,now){
+  const prefix=this.key(owner,'x').slice(0,-1);
+  const entries=await tx.list({prefix,limit:this.maxJobs+1});
+  if(this.maintenanceEnabled)for(const [key,job] of entries){
+   if(job.owner!==owner)throw Error('Job ownership mismatch');
+   const active=['queued','running'].includes(job.state);
+   if((active&&now-job.expiresAt>=this.retentionMs)||(!active&&now-job.updatedAt>=this.retentionMs)){
+    await tx.delete(key);entries.delete(key);
+   }else if(active&&now>=job.expiresAt){
+    const expired=transitionJob(job,{owner,revision:job.revision,action:'expire',now:Math.max(job.updatedAt,job.expiresAt)});
+    delete expired.lease;await tx.put(key,expired);entries.set(key,expired);
+   }
+  }
+  return entries;
  }
  async pendingCurrentTabs(owner,now){
   if(!Number.isSafeInteger(now))throw Error('Invalid time');
@@ -101,6 +116,13 @@ export class BrowserJobStore {
    const job=await tx.get(key);if(!job)throw Error('Job not found');
    const next=transitionJob(job,{...event,owner});
    await tx.put(key,next);return next;
+  });
+ }
+ async maintain(owner,now){
+  if(!Number.isSafeInteger(now))throw Error('Invalid time');
+  return this.storage.transaction(async tx=>{
+   const entries=await this.capacityEntries(tx,owner,now);
+   return {remaining:entries.size};
   });
  }
  async sweep(owner,now){
