@@ -1,3 +1,4 @@
+import {browserOrigin} from './browser-environment.js';
 import {betaAllows} from './browser-beta-admission.js';
 import {authenticateBrowserRequest} from './browser-session-security.js';
 import {requireKnownOwner,publicGuard} from './browser-infrastructure-guard.js';
@@ -9,6 +10,7 @@ export async function routeBrowserAccount(request,env){
  if(env.BROWSER_ACCOUNTS_ENABLED!=='true')return json({error:'BROWSER_ACCOUNTS_DISABLED'},404);
  if(!env.BROWSER_ACCOUNTS||!/^[a-f0-9]{64}$/.test(env.BROWSER_SESSION_SECRET||''))return json({error:'ACCOUNT_SERVICE_UNAVAILABLE'},503);
  const url=new URL(request.url);
+ if(env.BROWSER_ENVIRONMENT==='staging'&&url.origin!==browserOrigin(env))return json({error:'NOT_FOUND'},404);
  if(!url.pathname.startsWith('/api/browser/')||!routes.has(url.pathname.slice('/api/browser/'.length))||url.search)return json({error:'NOT_FOUND'},404);
  if(request.method!=='POST')return json({error:'METHOD_NOT_ALLOWED'},405);
  if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')return json({error:'INVALID_CONTENT_TYPE'},415);
