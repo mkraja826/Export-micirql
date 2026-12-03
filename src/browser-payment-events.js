@@ -12,9 +12,11 @@ export class PaymentEventQueue{
  }
  async enqueue(notification,now){
   if(!notification||notification.disposition!=='reconciliation_required'||!id(notification.eventId)||!validDigest(notification.bodyDigest)||
-   typeof notification.event!=='string'||notification.event.length>100||!/^[a-z_]+\.[a-z_]+$/.test(notification.event)||
+   typeof notification.event!=='string'||notification.event.length>100||!/^(?:[a-z_]+\.[a-z_]+|payment\.dispute\.[a-z_]+)$/.test(notification.event)||
    !Number.isSafeInteger(notification.createdAt)||notification.createdAt<0||!time(now)||
    ![notification.subscriptionId,notification.paymentId].every(v=>v===null||id(v)))throw Error('Invalid verified notification');
+  const adverseKind=notification.event.startsWith('refund.')?'refund':notification.event.startsWith('payment.dispute.')?'dispute':null;
+  if(adverseKind&&(notification.adverseKind!==adverseKind||notification.adverseId!==null&&(!id(notification.adverseId)||!notification.adverseId.startsWith(adverseKind==='refund'?'rfnd_':'disp_'))))throw Error('Invalid adverse event reference');
   const eventTime=notification.createdAt*1000;
   // Old deliveries need explicit provider reconciliation, not a fresh entitlement.
   if(!time(eventTime)||eventTime>now+300000||eventTime<now-this.retentionMs)throw Error('Notification outside intake window');
@@ -25,7 +27,7 @@ export class PaymentEventQueue{
    const entries=await tx.list({prefix:'payment-event:',limit:this.maxEvents});
    if(entries.size>=this.maxEvents)throw Error('Event queue capacity');
    const record={digest:notification.bodyDigest,event:notification.event,subscriptionId:notification.subscriptionId,paymentId:notification.paymentId,
-    eventTime,receivedAt:now,state:'pending',attempts:0,availableAt:now};
+    eventTime,receivedAt:now,state:'pending',attempts:0,availableAt:now,...(adverseKind?{adverseKind,adverseId:notification.adverseId}: {})};
    await tx.put(key,record);return {accepted:true,state:'pending'};
   });
  }
@@ -51,6 +53,7 @@ export class PaymentEventQueue{
   return this.storage.transaction(async tx=>{
    const r=await tx.get(key);
    if(r?.state!=='running'||r.fence!==fence||now>=r.leaseUntil||now<r.leaseUntil-this.leaseMs)throw Error('Stale reconciliation lease');
+   if(r.adverseKind&&outcome==='reconciled')throw Error('Adverse event requires manual review');
    const state=outcome==='reconciled'?'completed':outcome==='manual_review'||r.attempts>=5?'manual_review':'pending';
    const next={...r,state,fence:null,leaseUntil:null,availableAt:now+(state==='pending'?Math.min(3600000,1000*2**r.attempts):0),updatedAt:now};
    if(sample!==null){if(r.subscriptionId!==sample.subscriptionId)throw Error('Sample subscription mismatch');next.sandboxEvidence={...sample};}
