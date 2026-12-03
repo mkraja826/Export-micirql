@@ -6,7 +6,7 @@ import {browserOrigin,browserResource,PRODUCTION_ORIGIN,STAGING_ORIGIN} from '..
 import {BrowserMcpGrants} from '../src/browser-mcp-grants.js';
 import {createGoogleLogin} from '../src/browser-google-login.js';
 import {createGithubLogin} from '../src/browser-github-login.js';
-const env={BROWSER_ENVIRONMENT:'staging',BROWSER_PRIVATE_BETA_ENABLED:'true',BROWSER_ACCOUNTS_ENABLED:'true',BROWSER_MCP_ENABLED:'true',BROWSER_MCP_OAUTH_ENABLED:'true',BROWSER_SESSION_SECRET:'ab'.repeat(32),BROWSER_MCP_CLIENTS:JSON.stringify({client:['https://client.example/callback']}),BROWSER_ACCOUNTS:{}};
+const env={BROWSER_ENVIRONMENT:'staging',BROWSER_PRIVATE_BETA_ENABLED:'true',BROWSER_ACCOUNTS_ENABLED:'true',BROWSER_MCP_ENABLED:'true',BROWSER_MCP_OAUTH_ENABLED:'true',BROWSER_SESSION_SECRET:'ab'.repeat(32),BROWSER_MCP_CLIENTS:JSON.stringify({client:['https://client.example/callback']}),BROWSER_INFRASTRUCTURE_GUARD_ENABLED:'true',BROWSER_SESSION_SECURITY_ENABLED:'true',BROWSER_USAGE_ENABLED:'true',BROWSER_ACCOUNTS:{idFromName:x=>x,get:()=>({fetch:async()=>Response.json({allowed:true})})}};
 test('staging accepts only its designated origin and never exposes legacy rendering',async()=>{
  assert.equal(browserOrigin({}),PRODUCTION_ORIGIN);
  assert.equal(browserOrigin(env),STAGING_ORIGIN);
@@ -14,7 +14,8 @@ test('staging accepts only its designated origin and never exposes legacy render
  const request=(path,origin=STAGING_ORIGIN,e=env)=>staging.fetch(new Request(origin+path),e);
  assert.equal((await request('/',PRODUCTION_ORIGIN)).status,404);
  assert.equal((await request('/',STAGING_ORIGIN,{...env,BROWSER_PRIVATE_BETA_ENABLED:'false'})).status,503);
- for(const path of ['/mcp','/api/screenshot','/api/discover','/tools/seo/'])assert.equal((await request(path)).status,404);
+ for(const flag of ['BROWSER_INFRASTRUCTURE_GUARD_ENABLED','BROWSER_SESSION_SECURITY_ENABLED','BROWSER_MCP_OAUTH_ENABLED','BROWSER_USAGE_ENABLED'])assert.equal((await request('/',STAGING_ORIGIN,{...env,[flag]:'false'})).status,503);
+ for(const path of ['/mcp','/api/screenshot','/api/discover','/tools/seo/','/api/browser/job/create','/api/browser/job/claim','/api/browser/job/update'])assert.equal((await request(path)).status,404);
  const metadata=await (await request('/.well-known/oauth-protected-resource/mcp/browser')).json();
  assert.equal(metadata.resource,browserResource(env));assert.deepEqual(metadata.authorization_servers,[STAGING_ORIGIN]);
  const auth=await (await request('/.well-known/oauth-authorization-server')).json();assert.equal(auth.issuer,STAGING_ORIGIN);
