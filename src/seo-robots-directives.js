@@ -2,9 +2,6 @@
 // Match complete directive tokens, never values such as max-image-preview:none.
 // Complex combined header fields lose original header boundaries; report only
 // unambiguous exclusions and explicitly abstain when scope is uncertain.
-export function metaNoindex(content){
- return typeof content==='string'&&content.split(',').some(part=>/^(?:noindex|none)$/i.test(part.trim()));
-}
 export function headerNoindex(value){
  if(typeof value!=='string'||!value.trim())return false;
  let scope='general',uncertain=false;
