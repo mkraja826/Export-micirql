@@ -17,7 +17,7 @@ export function createAccountGateway({authenticate,resolveAccount,now=Date.now,c
    const account=await resolveAccount(identity.owner);
    const t=now();
    if(identity.kind==='session'){
-    if(usageEnabled&&path==='/api/browser/usage/get')return reply(await account.usage.get(identity.owner,t));
+    if(usageEnabled&&path==='/api/browser/usage/get')return reply({...await account.usage.get(identity.owner,t),subscription:await account.subscriptions.status(identity.owner,t)});
     if(currentTabEnabled&&path==='/api/browser/report/list')return reply({reports:await account.jobs.listCurrentTabReports(identity.owner,t)});
     if(currentTabEnabled&&path==='/api/browser/report/get')return reply({report:await account.jobs.getCurrentTabReport(identity.owner,body.id,t)});
     switch(path){
