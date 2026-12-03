@@ -1,3 +1,4 @@
+import {routeBrowserLogin} from './browser-login-router.js';
 import {routeBrowserAccount} from './browser-account-router.js';
 export {BrowserAccountStorage} from './browser-account-storage.js';
 import {readJsonLimited,PayloadTooLargeError} from './request-limits.js';
@@ -107,6 +108,7 @@ async function exportHandler(request,env){
     destination.pathname=path==='/'?'/tools/index.html':'/index.html';
     return env.ASSETS.fetch(new Request(destination.toString(),request));
   }
+  if(path==='/api/browser/login'||path.startsWith('/api/browser/login/'))return routeBrowserLogin(request,env);
   if(path.startsWith('/api/browser/'))return routeBrowserAccount(request,env);
   if(path==='/mcp')return mcp(request,env);
   if(path==='/api/health')return json({ok:true,service:'MiCirql Tools',presets:PRESETS.length,browserConfigured:!!env.BROWSER});
