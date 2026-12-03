@@ -86,7 +86,7 @@ export async function routeBrowserLogin(request,env,{fetcher=fetch}={}){
  if(url.origin!==origin||env.BROWSER_ACCOUNTS_ENABLED!=='true')return html('<h1>Account login unavailable</h1>',404);
  if(!env.BROWSER_ACCOUNTS||!/^[a-f0-9]{64}$/.test(env.BROWSER_SESSION_SECRET||''))return html('<h1>Account service unavailable</h1>',503);
  const limited=await publicGuard(env,'login');if(limited)return limited;
- const auth=createBrowserAuth({sessionSecret:env.BROWSER_SESSION_SECRET});
+ const auth=createBrowserAuth({sessionSecret:env.BROWSER_SESSION_SECRET,environment:env.BROWSER_ENVIRONMENT});
  try{
   if(url.pathname===base+'/report'&&request.method==='GET'){
    if(env.BROWSER_CURRENT_TAB_ENABLED!=='true')return html('<h1>Reports unavailable</h1>',404);
