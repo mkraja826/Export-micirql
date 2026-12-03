@@ -68,7 +68,7 @@ test('approved current-tab report exports are connection-bound and preserve JSON
  const pair=await account('pair/redeem',{code:(await invitation.json()).code,deviceId:'device1'},{'X-Micirql-Account':'accountA'});assert.equal(pair.status,200);
  const device={Authorization:'Bearer '+(await pair.json()).token,'X-Micirql-Account':'accountA','X-Micirql-Device':'device1'};
  const id='report-test',url='https://example.com/';
- const queued=await call(token,'request_current_tab_inspection',{id,url});assert.equal(queued.state,'queued');
+ const queued=await call(token,'audit_website_seo',{id,url});assert.equal(queued.state,'queued');assert.equal(queued.requestedFocus,'seo');assert.equal(queued.inspectionExecuted,false);assert.equal(queued.requiresExplicitSharing,true);assert.equal(queued.reportIncluded,false);assert.equal(queued.reportTool,'get_current_tab_report');
  assert.equal((await call(token,'get_current_tab_report',{id})).report,null);
  const evidence={headings:4,h1:1,images:5,imagesMissingAlt:2,links:10,hasTitle:false,hasDescription:false,hasViewport:true,horizontalOverflow:true,viewportWidth:1440};
  const list=await account('current-tab/pending',{},device);
@@ -142,4 +142,41 @@ test('OAuth metadata, negotiation and tool declarations support legacy stateless
  assert.deepEqual(request.securitySchemes,request._meta.securitySchemes);
  const invalidHeader=await routeBrowserMcp(new Request(MCP_RESOURCE,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,'MCP-Protocol-Version':'unsupported'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})}),f.env);
  assert.equal(invalidHeader.status,400);
+});
+
+test('intent-specific tools require both inspect and report scopes and enabled browser evidence',async()=>{
+ const f=await fixture();f.env.BROWSER_CURRENT_TAB_ENABLED='true';
+ const names=['audit_website_seo','analyze_website_performance','audit_website_accessibility','inspect_responsive_design','audit_website_security','audit_website_health','inspect_website_ux','run_website_qa','inspect_link_fragments'];
+ async function connect(scope){
+  const approve=new URLSearchParams(f.params);approve.set('scope',scope);approve.set('decision','allow');
+  const res=await f.form(base+'/authorize',approve,{origin,cookie:f.cookie});assert.equal(res.status,303);
+  const exchange=new URLSearchParams({grant_type:'authorization_code',code:new URL(res.headers.get('location')).searchParams.get('code'),client_id:'client',redirect_uri:redirectUri,resource:MCP_RESOURCE,code_verifier:verifier});
+  const response=await f.form(base+'/token',exchange);assert.equal(response.status,200);return (await response.json()).access_token;
+ }
+ const listing=async token=>(await (await f.mcp(token,'tools/list')).json()).result.tools;
+ const invoke=async(token,name,args)=>(await (await f.mcp(token,'tools/call',{name,arguments:args})).json());
+ for(const scope of ['browser:read','browser:read browser:report','browser:read browser:inspect']){
+  const token=await connect(scope);
+  assert.equal((await listing(token)).some(t=>names.includes(t.name)),false);
+  assert.equal((await invoke(token,names[0],{id:'denied',url:'https://example.com/'})).error.code,-32602);
+ }
+ const token=await connect('browser:read browser:inspect browser:report');
+ const tools=await listing(token);
+ assert.equal(tools.filter(t=>names.includes(t.name)).length,9);
+ assert.equal(tools.some(t=>['check_broken_links','capture_website_screenshot'].includes(t.name)),false);
+ for(const t of tools.filter(t=>names.includes(t.name))){
+  assert.equal(t.annotations.readOnlyHint,false);assert.equal(t.annotations.openWorldHint,false);
+  assert.deepEqual(t.securitySchemes[0].scopes,['browser:read','browser:inspect','browser:report']);
+  assert.match(t.description,/Queues a request only/);
+  const args={id:t.name,url:'https://example.com/'};
+  const result=await invoke(token,t.name,args);
+  const data=JSON.parse(result.result.content[0].text);
+  assert.equal(data.state,'queued');assert.equal(data.automaticNavigation,false);assert.equal(data.reportIncluded,false);
+  assert.equal((await invoke(token,t.name,{...args,extra:true})).error.code,-32602);
+ }
+ const rejected=await invoke(token,names[0],{id:'private',url:'https://localhost/'});
+ assert.equal(rejected.result.isError,true);
+ f.env.BROWSER_CURRENT_TAB_ENABLED='false';
+ assert.equal((await listing(token)).some(t=>names.includes(t.name)),false);
+ assert.equal((await invoke(token,names[0],{id:'disabled',url:'https://example.com/'})).error.code,-32602);
 });
