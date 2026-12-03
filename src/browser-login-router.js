@@ -1,3 +1,4 @@
+import {renderSubscriptionPanel,subscriptionUnavailable} from './browser-subscription-panel.js';
 import {browserOrigin} from './browser-environment.js';
 import {betaAllows} from './browser-beta-admission.js';
 import {authenticateBrowserRequest,securityEnabled,sessionCall,openContinuation} from './browser-session-security.js';
@@ -17,7 +18,7 @@ export function readLoginCookie(request,name){
  const matches=(request.headers.get('cookie')||'').split(';').map(s=>s.trim()).filter(s=>s.startsWith(name+'='));
  return matches.length===1?matches[0].slice(name.length+1):null;
 }
-function html(body,status=200){return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MiCirql account</title><style>body{font:16px system-ui;background:#101827;color:#eef4ff;margin:0}main{max-width:420px;margin:10vh auto;padding:24px}button{display:block;width:100%;padding:14px;margin:12px 0;border:1px solid #63718a;border-radius:10px;background:#19263b;color:white;font:inherit;cursor:pointer}a{color:#a8c5ff}input{box-sizing:border-box;width:100%;padding:10px;margin:8px 0;background:#19263b;color:white;border:1px solid #63718a;border-radius:6px}code{overflow-wrap:anywhere}li{margin-bottom:16px}</style><main>'+body+'</main></html>',{status,headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});}
+function html(body,status=200){return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MiCirql account</title><style>body{font:16px system-ui;background:#101827;color:#eef4ff;margin:0}main{max-width:680px;margin:4vh auto;padding:24px;box-sizing:border-box}.usage-panel{margin:24px 0;padding:20px;border:1px solid #63718a;border-radius:12px;background:#19263b}.usage-panel h2{margin-top:0}.usage-kicker{color:#a8c5ff;margin-bottom:4px}.usage-panel h3{margin:8px 0;font-size:24px}.usage-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:20px 0}.usage-metric{padding:12px;border:1px solid #63718a;border-radius:8px;overflow-wrap:anywhere}.usage-metric span{display:block;font-size:14px;color:#c1cce0}.usage-metric strong{display:block;margin-top:6px;font-size:20px}.usage-panel progress{display:block;width:100%;height:16px;margin:10px 0;accent-color:#a8c5ff}.usage-note{font-size:14px;color:#c1cce0}@media(max-width:360px){main{padding:14px}.usage-panel{padding:14px}.usage-grid{grid-template-columns:1fr}}button{display:block;width:100%;padding:14px;margin:12px 0;border:1px solid #63718a;border-radius:10px;background:#19263b;color:white;font:inherit;cursor:pointer}a{color:#a8c5ff}input{box-sizing:border-box;width:100%;padding:10px;margin:8px 0;background:#19263b;color:white;border:1px solid #63718a;border-radius:6px}code{overflow-wrap:anywhere}li{margin-bottom:16px}</style><main>'+body+'</main></html>',{status,headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});}
 function redirect(location,cookies=[]){const h=new Headers({...headers,Location:location});for(const c of cookies)h.append('Set-Cookie',c);return new Response(null,{status:303,headers:h});}
 function provider(env,name,fetcher){
  const origin=browserOrigin(env);
@@ -66,11 +67,12 @@ async function reportPanel(env,identity,token){
 }
 async function usagePanel(env,identity,token){
  if(env.BROWSER_USAGE_ENABLED!=='true')return '<h2>Subscription and usage</h2><p>Not available yet.</p>';
- const object=env.BROWSER_ACCOUNTS.get(env.BROWSER_ACCOUNTS.idFromName(identity.owner));
- const res=await object.fetch(new Request('https://account.internal/api/browser/usage/get',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:'{}'}));
- if(!res.ok)throw Error('Usage unavailable');
- const u=await res.json();
- return '<h2>Subscription and usage</h2><p>Plan: '+escapeHtml(u.plan)+'</p><p>Accepted reports: '+escapeHtml(u.completed)+' / '+escapeHtml(u.limit)+'</p><p>Remaining: '+escapeHtml(u.remaining)+'</p><p>Requests: '+escapeHtml(u.requested)+' / '+escapeHtml(u.requestLimit)+'</p><p>Resets: '+escapeHtml(new Date(u.resetsAt).toISOString())+'</p><p>Subscription status: '+escapeHtml(u.subscription?.status??'unavailable')+'</p><p>Billing is not connected.</p>';
+ try{
+  const object=env.BROWSER_ACCOUNTS.get(env.BROWSER_ACCOUNTS.idFromName(identity.owner));
+  const res=await object.fetch(new Request('https://account.internal/api/browser/usage/get',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:'{}'}));
+  if(!res.ok)return subscriptionUnavailable();
+  return renderSubscriptionPanel(await res.json());
+ }catch{return subscriptionUnavailable();}
 }
 async function dashboard(env,identity,token,invitation){
  const {devices}=await accountCall(env,identity,token,'list');
