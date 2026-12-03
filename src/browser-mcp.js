@@ -1,3 +1,4 @@
+import {quickFixtureAllowed,QUICK_FIXTURE_TOOL} from './browser-quick-fixture-gate.js';
 import {intentFor,intentDeclarations,intentReceipt} from './browser-intent-tools.js';
 import {browserOrigin} from './browser-environment.js';
 import {requireBetaOwner} from './browser-beta-admission.js';
@@ -21,15 +22,16 @@ const currentTabTools=[
 ];
 const multipageTool={name:'get_multipage_report',description:'Combine two to ten previously approved and shared distinct same-origin page reports from this AI connection. No navigation or site-wide rating.',inputSchema:schema({ids:{type:'array',items:idSchema,minItems:2,maxItems:10,uniqueItems:true}},['ids'])};
 const multiviewportTool={name:'get_multiviewport_report',description:'Compare two to ten previously shared reports of the same exact page at distinct measured viewport widths. No device emulation or automatic resizing.',inputSchema:schema({ids:{type:'array',items:idSchema,minItems:2,maxItems:10,uniqueItems:true}},['ids'])};
+const fixtureTool={name:QUICK_FIXTURE_TOOL,description:'Commissioning test only. Analyze a fixed synthetic HTML fixture, not a live website. Consumes one test attempt; invoke only when the user explicitly requests the fixture test.',inputSchema:schema({confirm:{type:'boolean',const:true}},['confirm'])};
 const usageTool={name:'get_usage',description:'Read monthly accepted current-tab report usage and request limits. No billing actions.',inputSchema:schema({})};
 const response=(data,status=200,extra={})=>Response.json(data,{status,headers:{'Cache-Control':'no-store',...extra}});
 const rpc=(id,result)=>response({jsonrpc:'2.0',id,result});
 const error=(id,code,message,status=200)=>response({jsonrpc:'2.0',id,error:{code,message}},status);
 const supportedVersions=Object.freeze(['2025-03-26','2025-06-18','2025-11-25']);
-const scopeForTool=name=>(name==='request_current_tab_inspection'||intentFor(name))?['browser:read','browser:inspect','browser:report']:['get_current_tab_report','get_multipage_report','get_multiviewport_report'].includes(name)?['browser:read','browser:report']:name==='cancel_job'?['browser:read','browser:cancel']:['browser:read'];
+const scopeForTool=name=>(name==='request_current_tab_inspection'||name===QUICK_FIXTURE_TOOL||intentFor(name))?['browser:read','browser:inspect','browser:report']:['get_current_tab_report','get_multipage_report','get_multiviewport_report'].includes(name)?['browser:read','browser:report']:name==='cancel_job'?['browser:read','browser:cancel']:['browser:read'];
 function describeTool(tool,oauth){
- const writes=['request_current_tab_inspection','cancel_job'].includes(tool.name)||!!intentFor(tool.name);
- const annotations={readOnlyHint:!writes,destructiveHint:tool.name==='cancel_job',idempotentHint:tool.name!=='cancel_job',openWorldHint:false};
+ const writes=['request_current_tab_inspection','cancel_job'].includes(tool.name)||tool.name===QUICK_FIXTURE_TOOL||!!intentFor(tool.name);
+ const annotations={readOnlyHint:!writes,destructiveHint:tool.name==='cancel_job',idempotentHint:tool.name!=='cancel_job'&&tool.name!==QUICK_FIXTURE_TOOL,openWorldHint:false};
  return {...tool,annotations,...(oauth?{securitySchemes:[{type:'oauth2',scopes:scopeForTool(tool.name)}],_meta:{securitySchemes:[{type:'oauth2',scopes:scopeForTool(tool.name)}]}}:{})};
 }
 const content=data=>({content:[{type:'text',text:JSON.stringify(data)}]});
@@ -88,6 +90,7 @@ export async function routeBrowserMcp(request,env){
   if(identity.scopes.includes('browser:inspect'))permitted.push(currentTabTools[0],...intentDeclarations());
  }
  if(oauth&&env.BROWSER_USAGE_ENABLED==='true')permitted.push(usageTool);
+ if(oauth&&quickFixtureAllowed(env,identity))permitted.push(fixtureTool);
  if(msg.method==='tools/list')return rpc(id,{tools:permitted.map(t=>describeTool(t,oauth))});
  if(msg.method!=='tools/call')return error(id,-32601,'Method not found');
  const name=msg.params?.name,args=msg.params?.arguments??{},tool=permitted.find(t=>t.name===name);
@@ -104,6 +107,10 @@ export async function routeBrowserMcp(request,env){
  try{
   if(name==='list_browser_capabilities')return rpc(id,content({executionEnabled:false,reportAccessEnabled:currentTabEnabled&&identity.scopes.includes('browser:report'),currentTabRequestsEnabled:currentTabEnabled&&identity.scopes.includes('browser:inspect')&&identity.scopes.includes('browser:report'),capabilities:TOOL_IDS.map(tool=>({tool,status:'planning_only'}))}));
   if(name==='plan_browser_inspection')return rpc(id,content({request:validateBrowserJob(args),jobCreated:false,executionEnabled:false}));
+  if(name===QUICK_FIXTURE_TOOL){
+   if(args.confirm!==true)throw Error('Explicit fixture confirmation required');
+   return rpc(id,content(await call('quick-fixture/test',{confirm:true})));
+  }
   if(name==='get_usage')return rpc(id,content(await call('usage/get',{})));
   if(name==='get_browser_status'){
    const {devices}=await call('pair/list',{});
@@ -133,5 +140,5 @@ export async function routeBrowserMcp(request,env){
    if(!Number.isSafeInteger(args.revision)||args.revision<0)throw Error('Invalid revision');
    return rpc(id,content({job:publicJob(await call('job/cancel',{id:args.id,revision:args.revision}),identity.owner)}));
   }
- }catch(e){return rpc(id,{isError:true,...content({error:['INSPECTION_QUOTA_EXCEEDED','REQUEST_QUOTA_EXCEEDED','RATE_LIMITED'].includes(e.code)?e.code:'REQUEST_REJECTED'})});}
+ }catch(e){return rpc(id,{isError:true,...content({error:['INSPECTION_QUOTA_EXCEEDED','REQUEST_QUOTA_EXCEEDED','RATE_LIMITED','QUICK_AUDIT_BUSY','QUICK_AUDIT_QUOTA_EXCEEDED','QUICK_GLOBAL_BUDGET_EXCEEDED'].includes(e.code)?e.code:'REQUEST_REJECTED'})});}
 }
