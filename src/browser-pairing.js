@@ -30,6 +30,11 @@ export class BrowserPairing {
   });
   return {deviceId,token,expiresAt:now+86400000};
  }
+ async credentialCheck(deviceId,token){
+  if(!valid(deviceId)||!tokenValid(token))throw Error('Invalid device');
+  const hash=await digest(token),key='device:'+this.owner+':'+deviceId;
+  return async(tx,now)=>{const d=await tx.get(key);return !!d&&Number.isSafeInteger(now)&&now<d.expiresAt&&d.tokenHash===hash;};
+ }
  async verify(deviceId,token,now){
   if(!valid(deviceId)||!tokenValid(token)||!Number.isSafeInteger(now))return false;
   const hash=await digest(token);
