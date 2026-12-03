@@ -1,3 +1,4 @@
+import {authenticateBrowserRequest} from './browser-session-security.js';
 import {requireKnownOwner,publicGuard} from './browser-infrastructure-guard.js';
 import {createBrowserAuth} from './browser-auth.js';
 import {readJsonLimited,PayloadTooLargeError} from './request-limits.js';
@@ -12,7 +13,7 @@ export async function routeBrowserAccount(request,env){
  if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')return json({error:'INVALID_CONTENT_TYPE'},415);
  try{
   const limited=await publicGuard(env,'account');if(limited)return limited;
-  const identity=await createBrowserAuth({sessionSecret:env.BROWSER_SESSION_SECRET}).authenticate(request);
+  const identity=await authenticateBrowserRequest(env,request);
   if(!identity)return json({error:'UNAUTHORIZED'},401);
   if(identity.kind!=='session')await requireKnownOwner(env,identity.owner);
   const body=await readJsonLimited(request,16384);
