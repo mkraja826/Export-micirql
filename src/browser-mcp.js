@@ -24,12 +24,19 @@ const usageTool={name:'get_usage',description:'Read monthly accepted current-tab
 const response=(data,status=200,extra={})=>Response.json(data,{status,headers:{'Cache-Control':'no-store',...extra}});
 const rpc=(id,result)=>response({jsonrpc:'2.0',id,result});
 const error=(id,code,message,status=200)=>response({jsonrpc:'2.0',id,error:{code,message}},status);
+const supportedVersions=Object.freeze(['2025-03-26','2025-06-18','2025-11-25']);
+const scopeForTool=name=>name==='request_current_tab_inspection'?['browser:read','browser:inspect','browser:report']:['get_current_tab_report','get_multipage_report','get_multiviewport_report'].includes(name)?['browser:read','browser:report']:name==='cancel_job'?['browser:read','browser:cancel']:['browser:read'];
+function describeTool(tool,oauth){
+ const writes=['request_current_tab_inspection','cancel_job'].includes(tool.name);
+ const annotations={readOnlyHint:!writes,destructiveHint:tool.name==='cancel_job',idempotentHint:true,openWorldHint:false};
+ return {...tool,annotations,...(oauth?{securitySchemes:[{type:'oauth2',scopes:scopeForTool(tool.name)}],_meta:{securitySchemes:[{type:'oauth2',scopes:scopeForTool(tool.name)}]}}:{})};
+}
 const content=data=>({content:[{type:'text',text:JSON.stringify(data)}]});
 function publicJob(job,owner){
  if(!job)return null;
  if(job.owner!==owner)throw Error('Account mismatch');
  const {id,state,revision,progress,createdAt,updatedAt,expiresAt,errorCode}=job;
- return {id,state,revision,progress,createdAt,updatedAt,expiresAt,errorCode,reportAvailableToAI:false};
+ return {id,state,revision,progress,createdAt,updatedAt,expiresAt,errorCode,reportAvailableToAI:job.mode==='current-tab-summary'&&job.state==='completed'&&Date.now()-job.updatedAt<86400000};
 }
 export async function routeBrowserMcp(request,env){
  if(env.BROWSER_MCP_ENABLED!=='true'||env.BROWSER_ACCOUNTS_ENABLED!=='true')return response({error:'BROWSER_MCP_DISABLED'},404);
@@ -39,10 +46,9 @@ export async function routeBrowserMcp(request,env){
  if(request.method!=='POST')return new Response(null,{status:405,headers:{Allow:'POST','Cache-Control':'no-store'}});
  if(!env.BROWSER_ACCOUNTS||!/^[a-f0-9]{64}$/.test(env.BROWSER_SESSION_SECRET||''))return response({error:'ACCOUNT_SERVICE_UNAVAILABLE'},503);
  const limited=await publicGuard(env,'mcp');if(limited)return limited;
- const auth=createBrowserAuth({sessionSecret:env.BROWSER_SESSION_SECRET});
  let identity,accessToken,stub;
  const oauth=env.BROWSER_MCP_OAUTH_ENABLED==='true';
- const unauthorized=()=>response({error:'UNAUTHORIZED'},401,{'WWW-Authenticate':oauth?'Bearer resource_metadata="https://tools.micirql.com/.well-known/oauth-protected-resource/mcp/browser", scope="browser:read"':'Bearer realm="MiCirql Browser MCP"'});
+ const unauthorized=()=>response({error:'UNAUTHORIZED'},401,{'WWW-Authenticate':oauth?'Bearer resource_metadata="https://tools.micirql.com/.well-known/oauth-protected-resource/mcp/browser", scope="'+(env.BROWSER_CURRENT_TAB_ENABLED==='true'?'browser:read browser:inspect browser:report':'browser:read')+'"':'Bearer realm="MiCirql Browser MCP"'});
  if(oauth){
   const match=/^Bearer (m1\.([A-Za-z0-9_-]{1,128})\.[a-f0-9]{64})$/.exec(request.headers.get('authorization')||'');
   if(!match)return unauthorized();
@@ -63,9 +69,15 @@ export async function routeBrowserMcp(request,env){
  let msg;
  try{msg=await readJsonLimited(request,16384);}catch(e){return error(null,-32700,'Invalid or oversized request',e instanceof PayloadTooLargeError?413:400);}
  if(!msg||Array.isArray(msg)||msg.jsonrpc!=='2.0'||typeof msg.method!=='string'||(msg.id!==undefined&&typeof msg.id!=='string'&&!Number.isSafeInteger(msg.id)))return error(null,-32600,'Invalid request',400);
+ const headerVersion=request.headers.get('MCP-Protocol-Version');
+ if(headerVersion&&!supportedVersions.includes(headerVersion))return error(msg.id??null,-32600,'Unsupported MCP protocol version',400);
  if(msg.id===undefined)return new Response(null,{status:202});
  const id=msg.id;
- if(msg.method==='initialize')return rpc(id,{protocolVersion:'2025-03-26',capabilities:{tools:{listChanged:false}},serverInfo:{name:'micirql-browser',version:'0.1.0'}});
+ if(msg.method==='initialize'){
+  const requested=msg.params?.protocolVersion;
+  const protocolVersion=requested===undefined?'2025-03-26':supportedVersions.includes(requested)?requested:'2025-11-25';
+  return rpc(id,{protocolVersion,capabilities:{tools:{listChanged:false}},serverInfo:{name:'micirql-browser',version:'0.1.0'}});
+ }
  if(msg.method==='ping')return rpc(id,{});
  const currentTabEnabled=oauth&&env.BROWSER_CURRENT_TAB_ENABLED==='true';
  const permitted=tools.filter(t=>!oauth||t.name!=='cancel_job'||identity.scopes.includes('browser:cancel'));
@@ -74,7 +86,7 @@ export async function routeBrowserMcp(request,env){
   if(identity.scopes.includes('browser:inspect'))permitted.push(currentTabTools[0]);
  }
  if(oauth&&env.BROWSER_USAGE_ENABLED==='true')permitted.push(usageTool);
- if(msg.method==='tools/list')return rpc(id,{tools:permitted});
+ if(msg.method==='tools/list')return rpc(id,{tools:permitted.map(t=>describeTool(t,oauth))});
  if(msg.method!=='tools/call')return error(id,-32601,'Method not found');
  const name=msg.params?.name,args=msg.params?.arguments??{},tool=permitted.find(t=>t.name===name);
  if(!tool||!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).some(k=>!Object.hasOwn(tool.inputSchema.properties,k))||tool.inputSchema.required.some(k=>!Object.hasOwn(args,k)))return error(id,-32602,'Invalid tool or arguments');
