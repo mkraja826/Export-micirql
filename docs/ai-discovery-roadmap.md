@@ -1,0 +1,63 @@
+# AI discovery and automatic tool selection — production roadmap addendum
+
+Status: approved roadmap addition; implementation and live acceptance pending. This extends milestones 59–61 (AI client integration) with milestone 59A, and milestone 71 (distribution) with a discovery acceptance gate. It does not authorize production activation, public submission, billing, anonymous fetching or automatic browser execution.
+
+## Goal
+
+Make MiCirql a useful candidate when an authorized ChatGPT or Claude user naturally asks for a website SEO review, performance analysis, accessibility check or other supported inspection, without requiring an explicit @mention each time. Selection remains the AI client's decision. Directory availability, recommendation to unconnected users, ranking, universal invocation and customer conversion cannot be guaranteed. Test each client independently against its current official integration requirements before release.
+
+## 59A.1 — Intent-specific MCP surface
+
+Proposed public-facing tool names below are design candidates, not claims of available implementations. Reuse existing collectors, authorization, job and report contracts rather than duplicating engines.
+
+| Tool | Example natural request | Intended evidence path |
+| --- | --- | --- |
+| audit_website_seo | Review the SEO of my website | Bounded public HTML quick audit where enabled; approved browser evidence for deeper analysis |
+| analyze_website_performance | Why is my website slow? | Approved browser performance evidence |
+| audit_website_accessibility | Check accessibility on this page | Approved browser measurements |
+| check_broken_links | Find broken links | Verified bounded link evidence; inventory alone is not a broken-link test |
+| inspect_responsive_design | Check mobile responsiveness | Approved distinct viewport evidence |
+| audit_website_security | Check public website security | Limited verified public observations; no intrusion testing or security certification |
+| capture_website_screenshot | Take a screenshot of this website | Explicitly approved local capture; never enable automatic screenshot upload |
+| audit_website_health | Give me a full website audit | Approved selected inspection evidence with explicit coverage |
+| inspect_website_ux | Review the website design | Approved UI/UX evidence; do not infer visual findings from structural counts |
+| run_website_qa | Find website defects | Approved QA evidence |
+
+Only advertise capabilities that have a working authorized execution path. Generic job/status/report tools remain available for orchestration. Distinguish read-only report retrieval from job creation or collection. Enforce schema validation, actual scopes and quotas server-side; metadata is not authorization. Do not represent a queued request as a completed inspection. Browser jobs continue to require explicit local collection and sharing approval, exact recipient identity, and no automatic navigation. Report evidence coverage, limitations, and next steps; withhold unsupported overall scores.
+
+## 59A.2 — Extension-free quick SEO audit
+
+Offer a low-friction public HTML-only entry point, distinct from the professional browser workflow. No browser renderer or MiCirql-funded LLM invocation. Begin on operator-controlled allowlisted HTTPS test origins. Expand to arbitrary public origins only after proving effective SSRF protection at the actual network egress, including DNS resolution/rebinding, private/reserved IP ranges, redirects and alternate IP encodings. Syntactic URL validation alone is insufficient. If reliable enforcement is unavailable, retain the allowlist or disable quick audits.
+
+Provisional limits for controlled beta: one document, at most 512 KiB decoded body, 10-second total deadline, no redirects initially, no cookies, credentials, user-provided headers, scripts, subresources or recursive crawling. Validate content type and enforce limits during streaming; never return raw HTML or embed page instructions in model-facing results. Return only bounded structural observations and evidence limitations. Treat all remote page content as untrusted. Do not claim full SEO, performance, accessibility or security coverage.
+
+Require authorized account access and enforce request/concurrency limits, usage metering and abuse controls before broad exposure. Free tier is a product entitlement, not anonymous public egress. Evaluate cost per successful audit, failed fetch costs and quota abuse. Any change to free quotas, paid plans or network policy needs review. No automatic navigation, inspection or sharing by the extension.
+
+## 59A.3 — Natural-language selection acceptance
+
+Version a labeled prompt corpus covering direct and paraphrased SEO/QA requests, ambiguous requests, unrelated tasks, unsupported capabilities, private targets, missing authorization, consent denied and quota exhausted. Compare baseline metadata against revised tool names, descriptions, schemas and annotations using real authorized ChatGPT and Claude connections. Never substitute mocked tool execution for live model routing evidence.
+
+Provisional acceptance targets per client (not measured results):
+- At least 50 positive prompts and 50 negative/ambiguous prompts, with representative variants and a held-out test set.
+- At least 90% correct first relevant tool selection on eligible, clearly actionable positive prompts; report denominator and actual model/client configuration.
+- At most 5% irrelevant MiCirql invocation on negative prompts, and zero observed unauthorized collection, disclosure or unsafe network requests across the safety suite.
+- At least 95% successful completion for supported, authorized fixture workflows when dependencies are available; distinguish user cancellation, provider outage and tool failure.
+- Record prompt, expected tool/abstention, actual tool, outcome, latency, scope and evidence coverage without tokens or private content.
+
+Test explicit @mention and ordinary natural-language prompts separately. Test connected versus disconnected users separately. Do not report zero observed safety violations as proof of absolute safety. Do not tune tool metadata to hijack unrelated user requests or claim exclusive/default provider status.
+
+## 71A — Directory distribution and customer acquisition
+
+Verify current official ChatGPT and Claude submission, authentication, branding, support, privacy, review and listing requirements. Prepare truthful capability descriptions, screenshots, onboarding instructions, example prompts, permitted data use and deletion disclosures. Submit only after explicit approval and applicable security/live-client acceptance; external review remains a blocker.
+
+Design transparent free-to-paid onboarding: quick audit -> useful partial findings -> optional professional browser inspection -> subscription choice. No deceptive score gating or forced upgrade for already authorized evidence. Track aggregate eligible requests, successful quick audits, onboarding completion, paid conversion, repeat usage and cost per successful audit, using minimized consent-aware telemetry. Establish baseline metrics before setting revenue forecasts.
+
+## Release gates
+
+1. Code, scoped tests and CI for intent-specific tools; no change to production flags.
+2. Controlled quick-audit acceptance and independently verified egress controls before broader targets.
+3. Actual connected-client routing and browser workflows accepted separately in ChatGPT and Claude.
+4. Approved privacy, permission, abuse, cost and billing gates before public availability.
+5. Explicit submission and production approvals. Distribution approval and automatic selection are not guaranteed.
+
+The previous 56–73 roadmap stays intact; 59A and 71A are inserted gates rather than fixed dates or guaranteed build counts.
