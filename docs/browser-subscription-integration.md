@@ -51,3 +51,11 @@ The injected transport and catalog must be trusted; key syntax alone does not pr
 Official API references:
 - https://razorpay.com/docs/api/payments/subscriptions/create-subscription/
 - https://razorpay.com/docs/api/payments/subscriptions/create-plan/
+
+## Sandbox interrupted-checkout recovery (Build 66)
+
+The operator-only recovery adapter can adopt a known existing unpaid test subscription after a lost creation response or interrupted local write. It requires the original owner and random intent ID, a separately identified provider subscription ID and explicit test recovery confirmation. At least 60 seconds must have elapsed since reservation. It reads the provider plan and subscription using fixed GET endpoints and test credentials, verifies the exact catalog, subscription ID, intent note, creation time, three monthly cycles, unpaid created state and notification setting, then atomically binds the original intent and reverse index. Concurrent recovery cannot reassign the subscription across accounts. The original creation reservation cannot be cleared by failed lookup, missing evidence or mere expiry. No new subscription is created and no entitlement is granted.
+
+This is deliberately narrow recovery, not a provider-side uniqueness proof or an automatic orphan search. An operator must independently identify the correct sandbox merchant and subscription; a provider note alone is not proof of identity. Paid, active, cancelled or ambiguous subscriptions remain manual review. If a provider response changes between lookup and binding, later payment reconciliation must independently verify authoritative state. There is no automatic clearing of a reservation if the subscription was never created. The 60-second minimum is provisional and is not a guarantee that a stalled transport has stopped.
+
+Tests use fixture provider responses, transactional storage and real binding logic. Live sandbox merchant acceptance, verified orphan discovery, operator authentication, subscription replacement, refund/dispute processing and checkout UI are still pending. No production changes or provider calls were made.
