@@ -102,15 +102,18 @@ export class BrowserMcpGrants{
    return false;
   });
  }
- async verify(accessToken,resource,now){
+ async prepareVerification(accessToken,resource,now){
   const parts=typeof accessToken==='string'?accessToken.split('.'):[];
-  if(parts.length!==3||parts[0]!=='m1'||parts[1]!==this.owner||!token(parts[2])||resource!==this.resource||!validTime(now))return null;
+  if(parts.length!==3||parts[0]!=='m1'||parts[1]!==this.owner||!token(parts[2])||resource!==this.resource||!validTime(now))return async()=>null;
   const key=this.prefix('access')+await digest(parts[2]);
-  return this.storage.transaction(async tx=>{
+  return async tx=>{
    const grant=await tx.get(key);
    if(!grant||grant.expiresAt<=now||grant.resource!==resource||!this.clients.has(grant.clientId))return null;
    return {kind:'mcp',owner:this.owner,clientId:grant.clientId,connectionId:grant.connectionId,scopes:[...grant.scopes]};
-  });
+  };
+ }
+ async verify(accessToken,resource,now){
+  return this.storage.transaction(await this.prepareVerification(accessToken,resource,now));
  }
  async revoke(accessToken){
   const parts=typeof accessToken==='string'?accessToken.split('.'):[];
