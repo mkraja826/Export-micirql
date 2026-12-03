@@ -10,6 +10,8 @@ export default {async fetch(request,env){
  if(env.BROWSER_ENVIRONMENT!=='staging'||url.origin!==STAGING_ORIGIN)return reply({error:'NOT_FOUND'},404);
  if(env.BROWSER_PRIVATE_BETA_ENABLED!=='true')return reply({error:'BETA_ADMISSION_REQUIRED'},503);
  const path=url.pathname;
+ if(env.BROWSER_ACCOUNTS_ENABLED==='true'&&['BROWSER_INFRASTRUCTURE_GUARD_ENABLED','BROWSER_SESSION_SECURITY_ENABLED','BROWSER_MCP_OAUTH_ENABLED','BROWSER_USAGE_ENABLED'].some(k=>env[k]!=='true'))return reply({error:'BETA_SECURITY_CONTROLS_REQUIRED'},503);
+ if(/^\/api\/browser\/job\/(create|claim|update)$/.test(path))return reply({error:'REMOTE_EXECUTION_DISABLED'},404);
  if(path==='/'&&request.method==='GET'&&!url.search)return reply({environment:'staging',commercialAccountsEnabled:env.BROWSER_ACCOUNTS_ENABLED==='true',billingEnabled:false},200);
  if(path===MCP_METADATA_PATH||path===MCP_AUTH_METADATA_PATH||path.startsWith('/oauth/micirql/'))return routeMcpOAuth(request,env);
  if(path==='/api/browser/login'||path.startsWith('/api/browser/login/'))return routeBrowserLogin(request,env);
