@@ -1,6 +1,6 @@
 import express from 'express';
 import { chromium } from 'playwright';
-import archiver from 'archiver';
+import {ZipArchive} from 'archiver';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { randomUUID } from 'node:crypto';
@@ -102,7 +102,7 @@ app.get('/api/jobs/:id/zip',(req,res)=>{
   const j=jobs.get(req.params.id);
   if(!j||j.status!=='done')return res.sendStatus(404);
   res.set({'Content-Type':'application/zip','Content-Disposition':'attachment; filename="export-micirql.zip"','Cache-Control':'no-store'});
-  const zip=archiver('zip',{zlib:{level:6}});
+  const zip=new ZipArchive({zlib:{level:6}});
   zip.on('error',()=>res.destroy());
   zip.pipe(res);
   for(const item of j.results)if(item.bytes)zip.append(item.bytes,{name:item.filename});
