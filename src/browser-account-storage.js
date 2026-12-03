@@ -94,7 +94,10 @@ export class BrowserAccountStorage {
      await this.account(owner);
      if(path==='/mcp-grant/list')return Response.json({connections:await grants.list(now)});
      if(path==='/mcp-grant/revoke')return Response.json({revoked:await grants.revokeConnection(body.connectionId)});
-     return Response.json(await grants.issue(body.grant,now));
+     // In hardened mode the exact consent and the active session must still
+     // exist when the code is written, not merely at request authentication.
+     const consumeConsent=securityEnabled(this.env)?await sessionSecurity.prepareConsentConsumption(request.headers.get('authorization').slice(7),body.grant,body.challenge,now):undefined;
+     return Response.json(await grants.issue(body.grant,now,{consumeConsent}));
     }
     if(path==='/mcp-grant/refresh')return Response.json(await grants.refresh(body.refresh,now));
     if(path==='/mcp-grant/redeem')return Response.json(await grants.redeem(body.exchange,now));
