@@ -35,3 +35,32 @@ test('invalid scopes, unregistered redirects and expired grants fail closed',asy
  await assert.rejects(f.grants.issue({...f.input,redirectUri:'https://client.example/other'},1000));
  await assert.rejects(f.grants.redeem(f.exchange,121000));
 });
+
+test('refresh rotates both credentials and replay revokes the connection',async()=>{
+ const f=await setup(),first=await f.grants.redeem(f.exchange,1001);
+ const request={refreshToken:first.refresh_token,clientId,resource:MCP_RESOURCE};
+ await assert.rejects(f.grants.refresh({...request,clientId:'other-client'},1002));
+ const second=await f.grants.refresh(request,1002);
+ assert.notEqual(first.access_token,second.access_token);
+ assert.notEqual(first.refresh_token,second.refresh_token);
+ assert.equal(await f.grants.verify(first.access_token,MCP_RESOURCE,1003),null);
+ assert.ok(await f.grants.verify(second.access_token,MCP_RESOURCE,1003));
+ await assert.rejects(f.grants.refresh(request,1003));
+ assert.equal(await f.grants.verify(second.access_token,MCP_RESOURCE,1004),null);
+ assert.deepEqual(await f.grants.list(1004),[]);
+});
+test('customer connection listing contains metadata only and revocation invalidates renewal',async()=>{
+ const f=await setup(),issued=await f.grants.redeem(f.exchange,1001);
+ const rows=await f.grants.list(1002);assert.equal(rows.length,1);
+ assert.deepEqual(Object.keys(rows[0]).sort(),['accessExpiresAt','clientId','createdAt','expiresAt','id','scopes']);
+ assert.deepEqual(await f.other.list(1002),[]);
+ assert.equal(await f.grants.revokeConnection(rows[0].id),true);
+ assert.equal(await f.grants.verify(issued.access_token,MCP_RESOURCE,1003),null);
+ await assert.rejects(f.grants.refresh({refreshToken:issued.refresh_token,clientId,resource:MCP_RESOURCE},1003));
+});
+test('refresh has an absolute seven-day lifetime and cannot widen permissions',async()=>{
+ const f=await setup(),issued=await f.grants.redeem(f.exchange,1001);
+ const renewed=await f.grants.refresh({refreshToken:issued.refresh_token,clientId,resource:MCP_RESOURCE},3601002);
+ assert.equal(renewed.scope,'browser:read');
+ await assert.rejects(f.grants.refresh({refreshToken:renewed.refresh_token,clientId,resource:MCP_RESOURCE},1001+7*86400000));
+});
