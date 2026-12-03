@@ -1,3 +1,4 @@
+import {browserResource} from './browser-environment.js';
 import {betaAllows,requireBetaOwner} from './browser-beta-admission.js';
 import {SessionSecurity,securityEnabled} from './browser-session-security.js';
 import {InfrastructureGuard,InfrastructureLimitError} from './browser-infrastructure-guard.js';
@@ -86,7 +87,7 @@ export class BrowserAccountStorage {
     const body=await readJsonLimited(request,8192),owner=body.owner,now=Date.now();
     if(typeof owner!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(owner))throw Error('Invalid owner');
     requireBetaOwner(this.env,owner);
-    const grants=new BrowserMcpGrants(this.state.storage,owner,{clients:new Map([...await loadRegisteredClients(this.env),...configuredMcpClients(this.env)])});
+    const grants=new BrowserMcpGrants(this.state.storage,owner,{resource:browserResource(this.env),clients:new Map([...await loadRegisteredClients(this.env),...configuredMcpClients(this.env)])});
     if(['/mcp-grant/issue','/mcp-grant/list','/mcp-grant/revoke'].includes(path)){
      const identity=await authenticate(request);
      if(identity?.kind!=='session'||identity.owner!==owner)return new Response(null,{status:401});
@@ -98,7 +99,7 @@ export class BrowserAccountStorage {
     if(path==='/mcp-grant/refresh')return Response.json(await grants.refresh(body.refresh,now));
     if(path==='/mcp-grant/redeem')return Response.json(await grants.redeem(body.exchange,now));
     if(path==='/mcp-grant/verify'||path==='/mcp-grant/call'){
-     const identity=await grants.verify(body.accessToken,MCP_RESOURCE,now);
+     const identity=await grants.verify(body.accessToken,browserResource(this.env),now);
      if(!identity?.scopes.includes('browser:read'))return new Response(null,{status:401});
      if(path==='/mcp-grant/verify')return Response.json(identity);
      if(this.env.BROWSER_INFRASTRUCTURE_GUARD_ENABLED==='true'){await new InfrastructureGuard(this.state.storage).consume('authenticated',now);await this.scheduleMaintenance();}
@@ -162,7 +163,7 @@ export class BrowserAccountStorage {
    if(bound!==undefined&&bound!==owner)throw Error('Account mismatch');
    if(bound===undefined)await tx.put('account-owner',owner);
   });
-  const recipientGrants=this.env.BROWSER_CURRENT_TAB_ENABLED==='true'?new BrowserMcpGrants(this.state.storage,owner,{clients:new Map([...await loadRegisteredClients(this.env),...configuredMcpClients(this.env)])}):null;
+  const recipientGrants=this.env.BROWSER_CURRENT_TAB_ENABLED==='true'?new BrowserMcpGrants(this.state.storage,owner,{resource:browserResource(this.env),clients:new Map([...await loadRegisteredClients(this.env),...configuredMcpClients(this.env)])}):null;
   return {jobs:new BrowserJobStore(this.state.storage,{usageEnabled:this.env.BROWSER_USAGE_ENABLED==='true',maintenanceEnabled:this.env.BROWSER_INFRASTRUCTURE_GUARD_ENABLED==='true',resolveRecipient:recipientGrants?(tx,id,now)=>recipientGrants.recipient(tx,id,now):null}),usage:new BrowserUsage(this.state.storage),subscriptions:new BrowserSubscriptions(this.state.storage),pairing:new BrowserPairing(this.state.storage,owner),leases:new BrowserJobLeases(this.state.storage,owner)};
  }
 }
