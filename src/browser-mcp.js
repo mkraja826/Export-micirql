@@ -1,0 +1,65 @@
+import {createBrowserAuth} from './browser-auth.js';
+import {routeBrowserAccount} from './browser-account-router.js';
+import {validateBrowserJob,TOOL_IDS,VIEWPORTS} from './browser-job-contract.js';
+import {readJsonLimited,PayloadTooLargeError} from './request-limits.js';
+const origin='https://tools.micirql.com';
+const idSchema={type:'string',pattern:'^[A-Za-z0-9_-]{1,128}$'};
+const schema=(properties,required=[])=>({type:'object',properties,required,additionalProperties:false});
+const tools=[
+ {name:'list_browser_capabilities',description:'List browser inspection capabilities and their actual availability. Remote execution is disabled.',inputSchema:schema({})},
+ {name:'plan_browser_inspection',description:'Validate and normalize a browser-local inspection request. Does not navigate or create a job.',inputSchema:schema({tool:{type:'string',enum:TOOL_IDS},url:{type:'string',maxLength:2048},maxPages:{type:'integer',minimum:1,maximum:60},widths:{type:'array',items:{type:'integer',enum:VIEWPORTS},minItems:1,maxItems:3,uniqueItems:true}},['tool','url'])},
+ {name:'get_browser_status',description:'List active device credentials for your account. Credentials do not prove a browser is online.',inputSchema:schema({})},
+ {name:'get_job_status',description:'Read your account job status, not the locally stored report.',inputSchema:schema({id:idSchema},['id'])},
+ {name:'cancel_job',description:'Cancel an existing account job using its current revision.',inputSchema:schema({id:idSchema,revision:{type:'integer',minimum:0}},['id','revision'])}
+];
+const response=(data,status=200,extra={})=>Response.json(data,{status,headers:{'Cache-Control':'no-store',...extra}});
+const rpc=(id,result)=>response({jsonrpc:'2.0',id,result});
+const error=(id,code,message,status=200)=>response({jsonrpc:'2.0',id,error:{code,message}},status);
+const content=data=>({content:[{type:'text',text:JSON.stringify(data)}]});
+function publicJob(job,owner){
+ if(!job)return null;
+ if(job.owner!==owner)throw Error('Account mismatch');
+ const {id,state,revision,progress,createdAt,updatedAt,expiresAt,errorCode}=job;
+ return {id,state,revision,progress,createdAt,updatedAt,expiresAt,errorCode,reportAvailableToAI:false};
+}
+export async function routeBrowserMcp(request,env){
+ if(env.BROWSER_MCP_ENABLED!=='true'||env.BROWSER_ACCOUNTS_ENABLED!=='true')return response({error:'BROWSER_MCP_DISABLED'},404);
+ const url=new URL(request.url);
+ if(url.origin!==origin||url.pathname!=='/mcp/browser'||url.search)return response({error:'NOT_FOUND'},404);
+ if(request.headers.has('origin')&&request.headers.get('origin')!==origin)return response({error:'ORIGIN_DENIED'},403);
+ if(request.method!=='POST')return new Response(null,{status:405,headers:{Allow:'POST','Cache-Control':'no-store'}});
+ if(!env.BROWSER_ACCOUNTS||!/^[a-f0-9]{64}$/.test(env.BROWSER_SESSION_SECRET||''))return response({error:'ACCOUNT_SERVICE_UNAVAILABLE'},503);
+ const auth=createBrowserAuth({sessionSecret:env.BROWSER_SESSION_SECRET});
+ const identity=await auth.authenticate(request);
+ if(identity?.kind!=='session')return response({error:'UNAUTHORIZED'},401,{'WWW-Authenticate':'Bearer realm="MiCirql Browser MCP"'});
+ if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')return response({error:'INVALID_CONTENT_TYPE'},415);
+ let msg;
+ try{msg=await readJsonLimited(request,16384);}catch(e){return error(null,-32700,'Invalid or oversized request',e instanceof PayloadTooLargeError?413:400);}
+ if(!msg||Array.isArray(msg)||msg.jsonrpc!=='2.0'||typeof msg.method!=='string'||(msg.id!==undefined&&typeof msg.id!=='string'&&!Number.isSafeInteger(msg.id)))return error(null,-32600,'Invalid request',400);
+ if(msg.id===undefined)return new Response(null,{status:202});
+ const id=msg.id;
+ if(msg.method==='initialize')return rpc(id,{protocolVersion:'2025-03-26',capabilities:{tools:{listChanged:false}},serverInfo:{name:'micirql-browser',version:'0.1.0'}});
+ if(msg.method==='ping')return rpc(id,{});
+ if(msg.method==='tools/list')return rpc(id,{tools});
+ if(msg.method!=='tools/call')return error(id,-32601,'Method not found');
+ const name=msg.params?.name,args=msg.params?.arguments??{},tool=tools.find(t=>t.name===name);
+ if(!tool||!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).some(k=>!Object.hasOwn(tool.inputSchema.properties,k))||tool.inputSchema.required.some(k=>!Object.hasOwn(args,k)))return error(id,-32602,'Invalid tool or arguments');
+ async function call(path,body){
+  const res=await routeBrowserAccount(new Request(origin+'/api/browser/'+path,{method:'POST',headers:{Authorization:request.headers.get('Authorization'),'Content-Type':'application/json'},body:JSON.stringify(body)}),env);
+  if(!res.ok)throw Error('Account operation rejected');return res.json();
+ }
+ try{
+  if(name==='list_browser_capabilities')return rpc(id,content({executionEnabled:false,reportAccessEnabled:false,capabilities:TOOL_IDS.map(tool=>({tool,status:'planning_only'}))}));
+  if(name==='plan_browser_inspection')return rpc(id,content({request:validateBrowserJob(args),jobCreated:false,executionEnabled:false}));
+  if(name==='get_browser_status'){
+   const {devices}=await call('pair/list',{});
+   return rpc(id,content({activeCredentials:devices.length,onlineStatus:'not_verified',executionEnabled:false}));
+  }
+  if(typeof args.id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(args.id))throw Error('Invalid job ID');
+  if(name==='get_job_status'){const {job}=await call('job/get',{id:args.id});return rpc(id,content({job:publicJob(job,identity.owner)}));}
+  if(name==='cancel_job'){
+   if(!Number.isSafeInteger(args.revision)||args.revision<0)throw Error('Invalid revision');
+   return rpc(id,content({job:publicJob(await call('job/cancel',{id:args.id,revision:args.revision}),identity.owner)}));
+  }
+ }catch{return rpc(id,{isError:true,...content({error:'REQUEST_REJECTED'})});}
+}
