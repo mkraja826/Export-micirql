@@ -32,11 +32,23 @@ async function accountCall(env,identity,token,action,body={}){
  return response.json();
 }
 const escapeHtml=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function connectionCall(env,identity,token,action,body={}){
+ const object=env.BROWSER_ACCOUNTS.get(env.BROWSER_ACCOUNTS.idFromName(identity.owner));
+ const res=await object.fetch(new Request('https://account.internal/mcp-grant/'+action,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({owner:identity.owner,...body})}));
+ if(!res.ok)throw Error('Connection operation unavailable');return res.json();
+}
+async function connectionPanel(env,identity,token){
+ if(env.BROWSER_MCP_ENABLED!=='true'||env.BROWSER_MCP_OAUTH_ENABLED!=='true')return '<h2>AI connections</h2><p>Not enabled yet.</p>';
+ const {connections}=await connectionCall(env,identity,token,'list');
+ const rows=connections.map(c=>'<li><strong>'+escapeHtml(c.clientId)+'</strong><p>'+escapeHtml(c.scopes.join(', '))+'</p><p>Connection expires '+escapeHtml(new Date(c.expiresAt).toISOString())+'</p><form method="post" action="'+base+'/connection/revoke"><input type="hidden" name="connectionId" value="'+escapeHtml(c.id)+'"><button>Revoke AI connection</button></form></li>').join('');
+ return '<h2>AI connections ('+connections.length+'/20)</h2><ul>'+(rows||'<li>No active AI connections.</li>')+'</ul>';
+}
 async function dashboard(env,identity,token,invitation){
  const {devices}=await accountCall(env,identity,token,'list');
+ const connections=await connectionPanel(env,identity,token);
  const rows=devices.map(d=>'<li><code>'+escapeHtml(d.deviceId)+'</code><p>Credential expires '+escapeHtml(new Date(d.expiresAt).toISOString())+'</p><form method="post" action="'+base+'/device/revoke"><input type="hidden" name="deviceId" value="'+escapeHtml(d.deviceId)+'"><button>Revoke device</button></form></li>').join('');
  const invite=invitation?'<p>Copy your account ID and one-time code into the MiCirql extension. The code expires in five minutes. Do not share it.</p><label>Account ID <input readonly value="'+escapeHtml(identity.owner)+'"></label><label>Pairing code <input readonly value="'+escapeHtml(invitation.code)+'"></label>':'';
- return html('<h1>MiCirql account</h1><p>You are signed in.</p><h2>Paired devices ('+devices.length+'/5)</h2><ul>'+(rows||'<li>No active device credentials.</li>')+'</ul><form method="post" action="'+base+'/device/issue"><button>Generate pairing code</button></form>'+invite+'<h2>Subscription and usage</h2><p>Not available yet.</p><form method="post" action="'+base+'/logout"><button>Sign out</button></form>');
+ return html('<h1>MiCirql account</h1><p>You are signed in.</p><h2>Paired devices ('+devices.length+'/5)</h2><ul>'+(rows||'<li>No active device credentials.</li>')+'</ul><form method="post" action="'+base+'/device/issue"><button>Generate pairing code</button></form>'+invite+connections+'<h2>Subscription and usage</h2><p>Not available yet.</p><form method="post" action="'+base+'/logout"><button>Sign out</button></form>');
 }
 export async function routeBrowserLogin(request,env,{fetcher=fetch}={}){
  const url=new URL(request.url);
@@ -52,7 +64,7 @@ export async function routeBrowserLogin(request,env,{fetcher=fetch}={}){
    return html('<h1>Welcome to MiCirql</h1><p>Sign in to your browser-powered website intelligence workspace.</p>'+(buttons||'<p>Sign-in providers are not configured.</p>'));
   }
   if(url.pathname===base+'/logout'&&request.method==='POST'&&request.headers.get('origin')===origin&&!url.search)return redirect(base,[cookie(sessionCookie,'',0),cookie(bindingCookie,'',0)]);
-  if([base+'/device/issue',base+'/device/revoke'].includes(url.pathname)&&request.method==='POST'&&!url.search&&request.headers.get('origin')===origin){
+  if([base+'/device/issue',base+'/device/revoke',base+'/connection/revoke'].includes(url.pathname)&&request.method==='POST'&&!url.search&&request.headers.get('origin')===origin){
    const token=readLoginCookie(request,sessionCookie);
    const identity=token?await auth.authenticate(new Request(origin,{headers:{Authorization:'Bearer '+token}})):null;
    if(identity?.kind!=='session')return html('<h1>Sign in required</h1>',401);
@@ -63,6 +75,10 @@ export async function routeBrowserLogin(request,env,{fetcher=fetch}={}){
    try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>1024){await reader.cancel();throw Error('Form too large');}chunks.push(value);}}finally{reader.releaseLock();}
    const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
    const params=new URLSearchParams(new TextDecoder().decode(bytes));
+   if(url.pathname===base+'/connection/revoke'){
+    if(env.BROWSER_MCP_ENABLED!=='true'||env.BROWSER_MCP_OAUTH_ENABLED!=='true'||params.getAll('connectionId').length!==1||!/^[a-f0-9]{32}$/.test(params.get('connectionId')))throw Error('Invalid connection');
+    await connectionCall(env,identity,token,'revoke',{connectionId:params.get('connectionId')});return redirect(base);
+   }
    if(params.getAll('deviceId').length!==1||!/^[A-Za-z0-9_-]{1,128}$/.test(params.get('deviceId')))throw Error('Invalid device');
    await accountCall(env,identity,token,'revoke',{deviceId:params.get('deviceId')});return redirect(base);
   }
