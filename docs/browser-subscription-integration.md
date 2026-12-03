@@ -72,3 +72,13 @@ Provider references:
 - https://razorpay.com/docs/api/refunds/fetch-with-id/
 - https://razorpay.com/docs/api/disputes/
 - https://razorpay.com/docs/webhooks/disputes/
+
+## Terminal cancellation and replacement (Build 68)
+
+The provider-neutral account subscription store now supports atomic replacement of an authoritatively cancelled subscription only after its recorded paid-through date has expired. The trusted caller must verify new subscription ownership independently and present the exact old revision and identifier. The previous identifier is tombstoned, the new subscription starts pending/free, and usage counters are preserved. Cancelled subscriptions cannot transition back to active via a later revision. A bounded lifetime history of 24 replacements per account prevents unbounded tombstone growth; reaching the cap requires an operator policy, not silent removal.
+
+The separate sandbox checkout registry can retire a verified cancelled subscription while retaining its historical binding and reverse index. Retired subscriptions cannot be used for renewal or rebound to another account. The operator-only cancellation reader uses test credentials, a trusted injected transport and read-only provider lookup to check the exact subscription, plan, intent note, ended_at, absence of scheduled changes and absence of a future reported period end. It does not initiate a provider cancellation. A null provider current_end is not proof that no independently recorded paid period remains, so this registry-only step must not be treated as permission to discard an account entitlement or launch an automatic replacement. The existing account replacement primitive independently requires expiration of the recorded paid-through date.
+
+These are separate internal primitives, not an integrated cross-store replacement coordinator. Real sandbox acceptance, coordinated crash recovery, provider-side cancellation/update requests, outstanding paid-period/refund/dispute review, proration and commercial upgrade/downgrade UI remain pending. Tests use transactional fixture storage and mocked provider responses. No live provider calls or production activation.
+
+Reference: https://razorpay.com/docs/api/payments/subscriptions/fetch-subscription-id/
