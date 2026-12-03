@@ -1,3 +1,4 @@
+import {authenticateBrowserRequest,securityEnabled,sessionCall,openContinuation} from './browser-session-security.js';
 import {registryCall,publicGuard} from './browser-infrastructure-guard.js';
 import {buildCurrentTabReport,renderCurrentTabMarkdown} from './browser-professional-report.js';
 import {renderCurrentTabHtml,renderCurrentTabCsv} from './browser-report-exports.js';
@@ -87,7 +88,7 @@ export async function routeBrowserLogin(request,env,{fetcher=fetch}={}){
   if(url.pathname===base+'/report'&&request.method==='GET'){
    if(env.BROWSER_CURRENT_TAB_ENABLED!=='true')return html('<h1>Reports unavailable</h1>',404);
    const token=readLoginCookie(request,sessionCookie);
-   const identity=token?await auth.authenticate(new Request(origin,{headers:{Authorization:'Bearer '+token}})):null;
+   const identity=token?await authenticateBrowserRequest(env,new Request(origin,{headers:{Authorization:'Bearer '+token}})):null;
    if(identity?.kind!=='session')return html('<h1>Sign in required</h1>',401);
    if(url.searchParams.getAll('id').length!==1||url.searchParams.getAll('format').length!==1||[...url.searchParams.keys()].some(k=>!['id','format'].includes(k)))return html('<h1>Invalid report request</h1>',400);
    const id=url.searchParams.get('id'),format=url.searchParams.get('format');
@@ -102,15 +103,26 @@ export async function routeBrowserLogin(request,env,{fetcher=fetch}={}){
   }
   if(url.pathname===base&&request.method==='GET'&&!url.search){
    const token=readLoginCookie(request,sessionCookie);
-   const identity=token?await auth.authenticate(new Request(origin,{headers:{Authorization:'Bearer '+token}})):null;
-   if(identity?.kind==='session')return dashboard(env,identity,token);
+   const identity=token?await authenticateBrowserRequest(env,new Request(origin,{headers:{Authorization:'Bearer '+token}})):null;
+   if(identity?.kind==='session'){
+    const resume=securityEnabled(env)?await openContinuation(readLoginCookie(request,'__Host-micirql-resume'),env.BROWSER_SESSION_SECRET,Date.now()):null;
+    if(resume)return redirect(resume,[cookie('__Host-micirql-resume','',0)]);
+    return dashboard(env,identity,token);
+   }
    const buttons=['google','github'].map(name=>{try{provider(env,name,fetcher);return '<form method="post" action="'+base+'/'+name+'/start"><button>Continue with '+(name==='google'?'Google':'GitHub')+'</button></form>';}catch{return '';}}).join('');
    return html('<h1>Welcome to MiCirql</h1><p>Sign in to your browser-powered website intelligence workspace.</p>'+(buttons||'<p>Sign-in providers are not configured.</p>'));
   }
-  if(url.pathname===base+'/logout'&&request.method==='POST'&&request.headers.get('origin')===origin&&!url.search)return redirect(base,[cookie(sessionCookie,'',0),cookie(bindingCookie,'',0)]);
+  if(url.pathname===base+'/logout'&&request.method==='POST'&&request.headers.get('origin')===origin&&!url.search){
+   const token=readLoginCookie(request,sessionCookie);
+   if(securityEnabled(env)&&token){
+    const identity=await auth.authenticate(new Request(origin,{headers:{Authorization:'Bearer '+token}}));
+    if(identity?.kind==='session')await sessionCall(env,identity.owner,token,'revoke');
+   }
+   return redirect(base,[cookie(sessionCookie,'',0),cookie(bindingCookie,'',0),cookie('__Host-micirql-resume','',0)]);
+  }
   if([base+'/device/issue',base+'/device/revoke',base+'/connection/revoke'].includes(url.pathname)&&request.method==='POST'&&!url.search&&request.headers.get('origin')===origin){
    const token=readLoginCookie(request,sessionCookie);
-   const identity=token?await auth.authenticate(new Request(origin,{headers:{Authorization:'Bearer '+token}})):null;
+   const identity=token?await authenticateBrowserRequest(env,new Request(origin,{headers:{Authorization:'Bearer '+token}})):null;
    if(identity?.kind!=='session')return html('<h1>Sign in required</h1>',401);
    if(url.pathname.endsWith('/issue'))return dashboard(env,identity,token,await accountCall(env,identity,token,'issue'));
    if(request.headers.get('content-type')?.split(';')[0]!=='application/x-www-form-urlencoded')throw Error('Invalid form');
@@ -129,8 +141,9 @@ export async function routeBrowserLogin(request,env,{fetcher=fetch}={}){
   const start=/^\/api\/browser\/login\/(google|github)\/start$/.exec(url.pathname);
   if(start&&request.method==='POST'&&!url.search&&request.headers.get('origin')===origin){
    const login=provider(env,start[1],fetcher),attempt=await login.begin(),binding=random();
-   await stateCall(env,attempt.state,'save',{attempt,binding});
-   return redirect(attempt.authorizationUrl,[cookie(bindingCookie,binding,300)]);
+   const resume=securityEnabled(env)?await openContinuation(readLoginCookie(request,'__Host-micirql-resume'),env.BROWSER_SESSION_SECRET,Date.now()):null;
+   await stateCall(env,attempt.state,'save',{attempt:{...attempt,...(resume?{resume}:{})},binding});
+   return redirect(attempt.authorizationUrl,[cookie(bindingCookie,binding,300),cookie('__Host-micirql-resume','',0)]);
   }
   const name=url.pathname===base+'/callback'?'google':url.pathname===base+'/github/callback'?'github':null;
   if(name&&request.method==='GET'){
@@ -144,7 +157,8 @@ export async function routeBrowserLogin(request,env,{fetcher=fetch}={}){
    const identity=await login.exchange({code,attempt});
    await registryCall(env,'register',{owner:identity.owner});
    const session=await auth.issueSession(identity.owner);
-   return redirect(base,[cookie(bindingCookie,'',0),cookie(sessionCookie,session.token,900)]);
+   if(securityEnabled(env))await sessionCall(env,identity.owner,session.token,'register');
+   return redirect(securityEnabled(env)&&attempt.resume?attempt.resume:base,[cookie(bindingCookie,'',0),cookie(sessionCookie,session.token,900),cookie('__Host-micirql-resume','',0)]);
   }
   return html('<h1>Request not allowed</h1>',404);
  }catch{return html('<h1>Sign-in could not be completed</h1><p><a href="'+base+'">Return to sign in</a></p>',400);}
