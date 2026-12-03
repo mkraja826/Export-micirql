@@ -14,7 +14,7 @@ const tools=[
 ];
 const currentTabTools=[
  {name:'request_current_tab_inspection',description:'Queue a request for the user to inspect an already-open matching public page and explicitly share structural measurements. Does not navigate or execute automatically.',inputSchema:schema({id:idSchema,url:{type:'string',maxLength:2048}},['id','url'])},
- {name:'get_current_tab_report',description:'Retrieve only the explicitly shared partial structural report from this AI connection.',inputSchema:schema({id:idSchema},['id'])}
+ {name:'get_current_tab_report',description:'Retrieve the explicitly shared partial report from this AI connection, including findings, measured criteria and evidence coverage. Choose JSON or Markdown. No overall website rating is implied.',inputSchema:schema({id:idSchema,format:{type:'string',enum:['json','markdown']}},['id'])}
 ];
 const response=(data,status=200,extra={})=>Response.json(data,{status,headers:{'Cache-Control':'no-store',...extra}});
 const rpc=(id,result)=>response({jsonrpc:'2.0',id,result});
@@ -90,7 +90,10 @@ export async function routeBrowserMcp(request,env){
    if(typeof args.url!=='string'||args.url.length>2048)throw Error('Invalid target');
    return rpc(id,content({...await call('current-tab/create',{id:args.id,url:args.url}),requiresUserApproval:true,automaticNavigation:false}));
   }
-  if(name==='get_current_tab_report')return rpc(id,content(await call('current-tab/report',{id:args.id})));
+  if(name==='get_current_tab_report'){
+   if(args.format!==undefined&&!['json','markdown'].includes(args.format))throw Error('Invalid report format');
+   return rpc(id,content(await call('current-tab/report',{id:args.id,format:args.format??'json'})));
+  }
   if(name==='get_job_status'){const {job}=await call('job/get',{id:args.id});return rpc(id,content({job:publicJob(job,identity.owner)}));}
   if(name==='cancel_job'){
    if(!Number.isSafeInteger(args.revision)||args.revision<0)throw Error('Invalid revision');
