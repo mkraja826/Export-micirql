@@ -25,7 +25,7 @@ export class BrowserAccountStorage {
   if(this.env.BROWSER_ACCOUNTS_ENABLED!=='true'||!/^[a-f0-9]{64}$/.test(this.env.BROWSER_SESSION_SECRET||''))return new Response(null,{status:404});
   if(new URL(request.url).origin!=='https://account.internal')return new Response(null,{status:404});
   const path=new URL(request.url).pathname;
-  const localAuth=createBrowserAuth({sessionSecret:this.env.BROWSER_SESSION_SECRET});
+  const localAuth=createBrowserAuth({sessionSecret:this.env.BROWSER_SESSION_SECRET,environment:this.env.BROWSER_ENVIRONMENT});
   const sessionSecurity=new SessionSecurity(this.state.storage);
   const authenticate=async req=>{
    const identity=await localAuth.authenticate(req);
