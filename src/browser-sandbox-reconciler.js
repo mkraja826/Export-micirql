@@ -6,6 +6,7 @@ export function createSandboxReconciler({queue,bindings,reader,clock=Date.now}){
   if(!lease)return {state:'not_claimed',entitlementAuthorized:false};
   let sample;
   try{
+   if(lease.event.startsWith('refund.')||lease.event.startsWith('payment.dispute.'))return {...await queue.finish(digest,lease.fence,'manual_review',clock()),entitlementAuthorized:false};
    if(!lease.subscriptionId)return {...await queue.finish(digest,lease.fence,'manual_review',clock()),entitlementAuthorized:false};
    const binding=await bindings.resolve(lease.subscriptionId);
    if(!binding||binding.mode!=='test')return {...await queue.finish(digest,lease.fence,'manual_review',clock()),entitlementAuthorized:false};
