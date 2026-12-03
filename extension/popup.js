@@ -52,3 +52,41 @@ inspectTab.addEventListener('click',async()=>{
   openTabScope.textContent='Partial local evidence collected. No data uploaded.';
  }catch(error){openTabScope.textContent=error.message;}finally{reviewTab.disabled=false;}
 });
+
+const pairForm=document.querySelector('#pairDevice'),pairStatus=document.querySelector('#pairStatus'),pairSubmit=document.querySelector('#pairSubmit'),pairCheck=document.querySelector('#pairCheck'),pairForget=document.querySelector('#pairForget');
+const credentialKey='micirqlDeviceSession',accountOrigin='https://tools.micirql.com';
+let pairingBusy=false;
+async function pairingAction(fn){
+ if(pairingBusy)return;pairingBusy=true;pairSubmit.disabled=pairCheck.disabled=pairForget.disabled=true;
+ try{await fn();}catch{pairStatus.textContent='Connection unavailable. Check account status or generate a new pairing code.';}
+ finally{pairingBusy=false;pairSubmit.disabled=pairCheck.disabled=pairForget.disabled=false;}
+}
+async function pairRequest(path,body,headers){
+ const response=await fetch(accountOrigin+'/api/browser/'+path,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body),credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});
+ if(!response.ok)throw Error('Pairing request rejected');return response.json();
+}
+pairForm.addEventListener('submit',event=>{
+ event.preventDefault();pairingAction(async()=>{
+  const owner=document.querySelector('#pairOwner').value.trim(),code=document.querySelector('#pairCode').value.trim();
+  document.querySelector('#pairCode').value='';
+  if(!/^[A-Za-z0-9_-]{1,128}$/.test(owner)||!/^[a-f0-9]{64}$/.test(code))throw Error('Invalid pairing input');
+  await chrome.storage.session.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
+  const existing=(await chrome.storage.session.get(credentialKey))[credentialKey];
+  if(existing)throw Error('Forget or revoke existing connection first');
+  const deviceId=crypto.randomUUID(),result=await pairRequest('pair/redeem',{code,deviceId},{'X-Micirql-Account':owner});
+  if(result.deviceId!==deviceId||!/^[a-f0-9]{64}$/.test(result.token)||!Number.isSafeInteger(result.expiresAt)||result.expiresAt<=Date.now()||result.expiresAt>Date.now()+86400000)throw Error('Invalid credential');
+  await chrome.storage.session.set({[credentialKey]:{owner,deviceId,token:result.token,expiresAt:result.expiresAt}});
+  pairStatus.textContent='Paired for this browser session. Remote execution is not enabled.';
+ });
+});
+pairCheck.addEventListener('click',()=>pairingAction(async()=>{
+ const credential=(await chrome.storage.session.get(credentialKey))[credentialKey];
+ if(!credential||credential.expiresAt<=Date.now()){await chrome.storage.session.remove(credentialKey);pairStatus.textContent='Not paired or credential expired.';return;}
+ const {createJobClient}=await import('./job-client.js');
+ const result=await createJobClient({origin:accountOrigin,...credential}).status();
+ pairStatus.textContent=result.connected===true?'Device verified by MiCirql.':'Device could not be verified.';
+}));
+pairForget.addEventListener('click',()=>pairingAction(async()=>{
+ await chrome.storage.session.remove(credentialKey);
+ pairStatus.textContent='Local credential cleared. Revoke the device in your account dashboard to invalidate server access.';
+}));
