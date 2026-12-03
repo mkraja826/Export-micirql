@@ -40,3 +40,44 @@ export function createLocalExecutor({client,store,owner,adapters,approve}){
   }finally{active=false;}
  };
 }
+
+// Manual, read-only path: never creates a tab, navigates, fetches or executes page code.
+// Capture identity before consent; recheck before and after isolated-world inspection.
+export function createOpenTabInspector({chromeApi=globalThis.chrome}={}){
+ async function snapshot(tabId){
+  if(!Number.isInteger(tabId)||tabId<0)throw Error('Invalid tab');
+  const tab=await chromeApi.tabs.get(tabId);
+  if(!tab.active||tab.incognito||tab.status!=='complete'||tab.pendingUrl)throw Error('Choose a fully loaded non-private active tab');
+  const url=validatePublicInspectionUrl(tab.url).href;
+  const frame=await chromeApi.webNavigation.getFrame({tabId,frameId:0});
+  if(!frame||frame.errorOccurred||frame.documentLifecycle!=='active'||!frame.documentId||frame.url!==url)throw Error('Document not verified');
+  return Object.freeze({tabId,url,documentId:frame.documentId});
+ }
+ function same(a,b){return a.tabId===b.tabId&&a.url===b.url&&a.documentId===b.documentId;}
+ let pending=null;
+ return {
+  async prepare(tabId){pending=null;pending=await snapshot(tabId);return pending;},
+  cancel(){pending=null;},
+  async inspect(approved){
+   const expected=pending;pending=null;
+   if(!expected||approved!==expected||!same(expected,await snapshot(expected.tabId)))throw Error('Approval missing or document changed');
+   const results=await chromeApi.scripting.executeScript({
+    target:{tabId:expected.tabId,documentIds:[expected.documentId]},world:'ISOLATED',
+    args:[expected.url],func:expectedUrl=>{
+     if(location.href!==expectedUrl||document.readyState!=='complete')return null;
+     // Numeric, bounded structural observations only. No text, HTML, form values,
+     // credentials, resource URLs or screenshots leave the page context.
+     const count=selector=>Math.min(document.querySelectorAll(selector).length,10000);
+     return {headings:count('h1,h2,h3,h4,h5,h6'),h1:count('h1'),images:count('img'),
+      imagesMissingAlt:count('img:not([alt])'),links:count('a[href]'),
+      hasTitle:!!document.title.trim(),hasDescription:!!document.querySelector('meta[name="description"]')?.content.trim(),
+      hasViewport:!!document.querySelector('meta[name="viewport"]'),
+      viewportWidth:Math.min(window.innerWidth,100000),horizontalOverflow:document.documentElement.scrollWidth>window.innerWidth};
+    }
+   });
+   if(results.length!==1||results[0].frameId!==0||results[0].documentId!==expected.documentId||!results[0].result||
+      !same(expected,await snapshot(expected.tabId)))throw Error('Document changed or evidence unavailable');
+   return {version:1,execution:'existing-tab-read-only',url:expected.url,state:'partial',evidence:results[0].result};
+  }
+ };
+}
