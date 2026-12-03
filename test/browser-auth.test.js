@@ -22,3 +22,14 @@ test('device and pairing identities are only routing hints; never account sessio
  assert.deepEqual(await auth.authenticate(req({'X-Micirql-Account':'a'},'pair/redeem')),{kind:'pairing',owner:'a'});
  assert.throws(()=>createBrowserAuth({sessionSecret:'weak'}));
 });
+
+test('staging session signatures cannot be accepted in production even with the same key',async()=>{
+ const options={sessionSecret:'a1'.repeat(32),now:()=>1000000},prod=createBrowserAuth(options),stage=createBrowserAuth({...options,environment:'staging'});
+ for(const [issuer,other] of [[prod,stage],[stage,prod]]){
+  const {token}=await issuer.issueSession('accountA');
+  const request=req({Authorization:'Bearer '+token});
+  assert.equal((await issuer.authenticate(request)).owner,'accountA');
+  assert.equal(await other.authenticate(request),null);
+ }
+ assert.throws(()=>createBrowserAuth({...options,environment:'unknown'}));
+});
