@@ -18,13 +18,16 @@ export class BrowserMcpClientRegistry{
    !subset(input.response_types??['code'],['code'])||
    (input.application_type??'web')!=='web'||
    (input.scope!==undefined&&(typeof input.scope!=='string'||!subset(input.scope.split(' '),MCP_SCOPES))))throw Error('Invalid client metadata');
-  const redirects=[...input.redirect_uris].sort(),key='registration:'+JSON.stringify(redirects);
+  const redirects=[...input.redirect_uris].sort();
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(redirects)));
+  const key='registration:'+Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
   // Public client IDs are not credentials. Reuse an identifier for the same
   // approved callback set; do not trust arbitrary submitted display names.
   return this.storage.transaction(async tx=>{
    const existing=await tx.get(key);
    if(existing)return existing;
    const entries=await tx.list({prefix:'registration:',limit:100});
+   for(const [k,r] of entries)if(r.redirect_uris.some(u=>!this.allowed.has(u))){await tx.delete(k);entries.delete(k);}
    if(entries.size>=100)throw Error('Registration capacity reached');
    const client_id='dcr_'+Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
    const record={client_id,client_id_issued_at:Math.floor(now/1000),redirect_uris:redirects,token_endpoint_auth_method:'none',grant_types:['authorization_code','refresh_token'],response_types:['code'],application_type:'web',scope:MCP_SCOPES.join(' ')};
