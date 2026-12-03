@@ -1,3 +1,5 @@
+import {BrowserMcpGrants,MCP_RESOURCE} from './browser-mcp-grants.js';
+import {configuredMcpClients} from './browser-mcp-oauth.js';
 import {BrowserLoginState} from './browser-login-state.js';
 import {readJsonLimited} from './request-limits.js';
 import {createAccountGateway} from './browser-account-gateway.js';
@@ -26,6 +28,32 @@ export class BrowserAccountStorage {
     }
     return Response.json(await login.consume(body.state,body.binding,body.provider));
    }catch{return new Response(null,{status:400});}
+  }
+  if(path.startsWith('/mcp-grant/')){
+   if(this.env.BROWSER_MCP_ENABLED!=='true'||this.env.BROWSER_MCP_OAUTH_ENABLED!=='true'||request.method!=='POST')return new Response(null,{status:404});
+   try{
+    const body=await readJsonLimited(request,8192),owner=body.owner,now=Date.now();
+    if(typeof owner!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(owner))throw Error('Invalid owner');
+    const grants=new BrowserMcpGrants(this.state.storage,owner,{clients:configuredMcpClients(this.env)});
+    if(path==='/mcp-grant/issue'){
+     const auth=createBrowserAuth({sessionSecret:this.env.BROWSER_SESSION_SECRET}),identity=await auth.authenticate(request);
+     if(identity?.kind!=='session'||identity.owner!==owner)return new Response(null,{status:401});
+     await this.account(owner);
+     return Response.json(await grants.issue(body.grant,now));
+    }
+    if(path==='/mcp-grant/redeem')return Response.json(await grants.redeem(body.exchange,now));
+    if(path==='/mcp-grant/verify'||path==='/mcp-grant/call'){
+     const identity=await grants.verify(body.accessToken,MCP_RESOURCE,now);
+     if(!identity?.scopes.includes('browser:read'))return new Response(null,{status:401});
+     if(path==='/mcp-grant/verify')return Response.json(identity);
+     const account=await this.account(owner),args=body.args||{};
+     if(body.action==='pair/list')return Response.json({devices:await account.pairing.list(now)});
+     if(body.action==='job/get')return Response.json({job:await account.jobs.get(owner,args.id)??null});
+     if(body.action==='job/cancel'&&identity.scopes.includes('browser:cancel'))return Response.json(await account.jobs.update(owner,args.id,{action:'cancel',revision:args.revision,now}));
+     return new Response(null,{status:403});
+    }
+   }catch{return new Response(null,{status:400});}
+   return new Response(null,{status:404});
   }
   const auth=createBrowserAuth({sessionSecret:this.env.BROWSER_SESSION_SECRET});
   return createAccountGateway({authenticate:auth.authenticate,resolveAccount:owner=>this.account(owner)})(request);
