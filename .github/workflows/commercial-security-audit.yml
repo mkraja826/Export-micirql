@@ -21,7 +21,10 @@ jobs:
         run: |
           mkdir -p dist/security-audit
           cp package-lock.json dist/security-audit/resolved-package-lock.json
-          npm audit --audit-level=high --json > dist/security-audit/npm-audit.json
+          status=0
+          npm audit --audit-level=high --json > dist/security-audit/npm-audit.json || status=$?
+          node -e 'const a=require("./dist/security-audit/npm-audit.json"); console.log(JSON.stringify({counts:a.metadata?.vulnerabilities,error:a.error?.code,findings:Object.entries(a.vulnerabilities||{}).map(([name,v])=>({name,severity:v.severity,direct:v.isDirect,range:v.range,fixAvailable:v.fixAvailable,advisories:v.via.filter(x=>typeof x==="object").map(x=>({title:x.title,url:x.url,severity:x.severity}))}))},null,2))'
+          exit "$status"
       - name: Preserve dependency audit evidence
         if: always()
         uses: actions/upload-artifact@v4
