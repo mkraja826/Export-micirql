@@ -54,3 +54,23 @@ References:
 - https://developers.cloudflare.com/api/resources/durable_objects/subresources/namespaces/methods/list/
 
 Inventory alone cannot verify all DNS/route conflicts, actual active Worker bindings, version identity, provider credentials, costs or approval. An account that does not match the assumed production custom-domain/namespace layout requires operator review, not a forced deployment. Review those remaining gates manually. No live inventory query, credential provisioning, deployment or DNS change was performed in Build 58; the test suite uses fixture API responses.
+
+## Build 59 — staging authentication preflight
+
+Before any separate activation approval, prepare the intended staging settings in a protected local environment and run:
+
+```sh
+node scripts/staging-auth-preflight.mjs
+```
+
+The script does not edit Wrangler config, access Cloudflare, contact providers, or enroll accounts. It validates the intended staging environment, eight required beta/security flags, a 64-character lowercase hexadecimal session secret (plus a basic character-diversity sanity check, not an entropy test), a 1–5 account cohort with valid provider-derived identifiers, at least one configured identity provider and coverage of each cohort member's provider. It runs the actual provider authorization URL constructors offline and checks staging callbacks, minimal identity scopes and S256. Partial provider configuration is rejected. The report contains no client IDs, secrets, raw state/verifier values or cohort identifiers.
+
+Register separate provider applications with exactly:
+- Google: https://beta.micirql.com/api/browser/login/callback
+- GitHub: https://beta.micirql.com/api/browser/login/github/callback
+
+Use the provider account consoles and Cloudflare secret storage; do not put credentials into repository files or chat. Verify that staging applications and session secrets differ from production. Obtain cohort identifiers only from independently verified provider identities, never from an asserted email/username. The runtime derives owner IDs from provider-authenticated Google sub or GitHub numeric id; the preflight checks only shape and provider coverage, not ownership. A verified operator onboarding procedure is still required.
+
+For initial MCP commissioning, the preflight restricts callbacks to the previously documented ChatGPT and Claude callback choices and supports restricted DCR or a configured static public client. This is a provisional test policy, not proof that current platform registration supports those callbacks. Review the actual client registration requirements before using them. A different verified callback requires reviewed policy changes. Keep activation and directory submission separate.
+
+Passing the offline preflight does not establish valid provider credentials, real sign-in, independent secrets, valid live registration or cohort identity. Those require actual operator verification and staging acceptance. The committed disabled staging configuration is intentionally unchanged.
