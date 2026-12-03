@@ -5,10 +5,11 @@ const secretToken=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const bytes=s=>Uint8Array.from(s.match(/../g),v=>parseInt(v,16));
 const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
 const enc=new TextEncoder(),MAX_AGE=900000;
-export function createBrowserAuth({sessionSecret,now=Date.now}){
+export function createBrowserAuth({sessionSecret,now=Date.now,environment='production'}){
+ if(!['production','staging'].includes(environment))throw Error('Invalid environment');
  if(!secretToken(sessionSecret))throw Error('A dedicated random 256-bit session secret is required');
  const key=crypto.subtle.importKey('raw',bytes(sessionSecret),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);
- const payload=(owner,issued,expires,nonce)=>['micirql-browser-session-v1',owner,issued,expires,nonce].join('.');
+ const payload=(owner,issued,expires,nonce)=>[environment==='staging'?'micirql-browser-session-staging-v1':'micirql-browser-session-v1',owner,issued,expires,nonce].join('.');
  async function issueSession(owner,{ttl=MAX_AGE}={}){
   const issued=now();
   if(!id(owner)||!Number.isSafeInteger(issued)||!Number.isSafeInteger(ttl)||ttl<1000||ttl>MAX_AGE||!Number.isSafeInteger(issued+ttl))throw Error('Invalid session');
