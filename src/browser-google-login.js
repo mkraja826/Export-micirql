@@ -17,7 +17,7 @@ export function createGoogleLogin({clientId,clientSecret,redirectUri,fetcher=fet
   const expiresAt=now()+300000;
   const url=new URL(authEndpoint);
   url.search=new URLSearchParams({client_id:clientId,redirect_uri:redirectUri,response_type:'code',scope:'openid',state,code_challenge:challenge,code_challenge_method:'S256'}).toString();
-  return {authorizationUrl:url.href,state,verifier,expiresAt};
+  return {provider:'google',authorizationUrl:url.href,state,verifier,expiresAt};
  }
  async function requestJson(url,options){
   const response=await fetcher(url,{...options,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});
@@ -26,7 +26,7 @@ export function createGoogleLogin({clientId,clientSecret,redirectUri,fetcher=fet
  }
  async function exchange({code,attempt}){
   // attempt must be obtained from a trusted, consumed server-side state record.
-  if(typeof code!=='string'||!code||code.length>4096||!attempt||! /^[A-Za-z0-9_-]{43}$/.test(attempt.verifier||'')||
+  if(typeof code!=='string'||!code||code.length>4096||attempt?.provider!=='google'||! /^[A-Za-z0-9_-]{43}$/.test(attempt.verifier||'')||
     !Number.isSafeInteger(attempt.expiresAt)||now()>=attempt.expiresAt||attempt.expiresAt-now()>300000)throw Error('Invalid login attempt');
   const tokens=await requestJson(tokenEndpoint,{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:clientId,client_secret:clientSecret,redirect_uri:redirectUri,grant_type:'authorization_code',code,code_verifier:attempt.verifier})});
   if(typeof tokens.access_token!=='string'||!tokens.access_token||tokens.access_token.length>8192||/[\r\n]/.test(tokens.access_token)||
