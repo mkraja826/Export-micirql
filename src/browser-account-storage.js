@@ -1,3 +1,4 @@
+import {BrowserJobLeases} from './browser-job-leases.js';
 import {BrowserJobStore} from './browser-job-store.js';
 import {BrowserPairing} from './browser-pairing.js';
 // Internal service adapter; do not expose directly to public HTTP.
@@ -12,6 +13,6 @@ export class BrowserAccountStorage {
    if(bound!==undefined&&bound!==owner)throw Error('Account mismatch');
    if(bound===undefined)await tx.put('account-owner',owner);
   });
-  return {jobs:new BrowserJobStore(this.state.storage),pairing:new BrowserPairing(this.state.storage,owner)};
+  return {jobs:new BrowserJobStore(this.state.storage),pairing:new BrowserPairing(this.state.storage,owner),leases:new BrowserJobLeases(this.state.storage,owner)};
  }
 }
