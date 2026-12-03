@@ -57,7 +57,7 @@ export async function sessionCall(env,owner,token,action,body={}){
  if(!r.ok)throw Error('Session unavailable');return r.json();
 }
 export async function authenticateBrowserRequest(env,request){
- const identity=await createBrowserAuth({sessionSecret:env.BROWSER_SESSION_SECRET}).authenticate(request);
+ const identity=await createBrowserAuth({sessionSecret:env.BROWSER_SESSION_SECRET,environment:env.BROWSER_ENVIRONMENT}).authenticate(request);
  if(identity&&!betaAllows(env,identity.owner))return null;
  if(identity?.kind!=='session'||!securityEnabled(env))return identity;
  try{return (await sessionCall(env,identity.owner,request.headers.get('authorization').slice(7),'verify')).active?identity:null;}catch{return null;}
