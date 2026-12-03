@@ -661,3 +661,21 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
  capture(message.url,message.widths,message.format,message.subpage,!!message.returnImages,message.pages,!!message.zip).then(sendResponse).catch(async error=>{await chrome.storage.local.set({captureProgress:{state:'error',percent:0,message:error.message||'Capture failed'}});sendResponse({ok:false,error:error.message||'Capture failed'})}).finally(()=>{captureBusy=false});
  return true;
 });
+
+
+// Internal collector bindings for the commercial executor. No new message routes.
+// Remote execution remains disabled until approval and network policy are wired.
+function commercialInspectionHandlers(){
+ const guarded=(busy,setBusy,fn)=>async({url,signal})=>{
+  if(signal?.aborted||busy())throw Error('Collector unavailable');
+  setBusy(true);try{const result=await fn(url);if(signal?.aborted)throw Error('Cancelled');return result;}finally{setBusy(false);}
+ };
+ return new Map([
+ ['READ_SEO_HTML',guarded(()=>seoBusy,v=>{seoBusy=v},readWebsiteHtml)],
+ ['READ_QA_LAYOUT',guarded(()=>qaLayoutBusy,v=>{qaLayoutBusy=v},readQaLayout)],
+ ['READ_PERFORMANCE_OBSERVATION',guarded(()=>performanceBusy,v=>{performanceBusy=v},readPerformanceObservation)],
+ ['READ_SEO_ROBOTS',async({url})=>readRobotsTxt(url)],
+ ['READ_SECURITY_HEADERS',async({url})=>readSecurityHeaders(url)],
+ ['READ_LINK_SITEMAP',async({url})=>readSitemapEvidence(url)]
+ ]);
+}
