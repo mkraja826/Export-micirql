@@ -1,3 +1,4 @@
+import {analyzeCurrentTab} from './browser-inspection-intelligence.js';
 import {BrowserMcpClientRegistry,registrationPolicy,loadRegisteredClients} from './browser-mcp-client-registry.js';
 import {BrowserMcpGrants,MCP_RESOURCE} from './browser-mcp-grants.js';
 import {configuredMcpClients} from './browser-mcp-oauth.js';
@@ -67,7 +68,7 @@ export class BrowserAccountStorage {
      if(this.env.BROWSER_CURRENT_TAB_ENABLED==='true'&&body.action==='current-tab/report'&&identity.scopes.includes('browser:report')){
       const job=await account.jobs.get(owner,args.id);
       if(job?.mode!=='current-tab-summary'||job.connectionId!==identity.connectionId)return Response.json({report:null});
-      return Response.json({report:job.state==='completed'?{url:job.request.url,state:'partial',evidence:job.summary}:null,jobState:job.state});
+      return Response.json({report:job.state==='completed'?{url:job.request.url,state:'partial',evidence:job.summary,analysis:analyzeCurrentTab(job.summary)}:null,jobState:job.state});
      }
      if(body.action==='pair/list')return Response.json({devices:await account.pairing.list(now)});
      if(body.action==='job/get')return Response.json({job:await account.jobs.get(owner,args.id)??null});
