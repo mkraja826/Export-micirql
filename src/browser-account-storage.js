@@ -1,3 +1,4 @@
+import {InfrastructureGuard,InfrastructureLimitError} from './browser-infrastructure-guard.js';
 import {BrowserSubscriptions} from './browser-subscriptions.js';
 import {BrowserUsage,UsageLimitError} from './browser-usage.js';
 import {buildMultiviewportReport} from './browser-multiviewport-report.js';
@@ -21,6 +22,16 @@ export class BrowserAccountStorage {
   if(this.env.BROWSER_ACCOUNTS_ENABLED!=='true'||!/^[a-f0-9]{64}$/.test(this.env.BROWSER_SESSION_SECRET||''))return new Response(null,{status:404});
   if(new URL(request.url).origin!=='https://account.internal')return new Response(null,{status:404});
   const path=new URL(request.url).pathname;
+  if(path.startsWith('/infrastructure/')){
+   if(this.env.BROWSER_INFRASTRUCTURE_GUARD_ENABLED!=='true'||request.method!=='POST')return new Response(null,{status:404});
+   try{
+    const body=await readJsonLimited(request,1024),guard=new InfrastructureGuard(this.state.storage);
+    if(path==='/infrastructure/rate')return Response.json(await guard.consume(body.bucket,Date.now()));
+    if(path==='/infrastructure/register')return Response.json(await guard.register(body.owner));
+    if(path==='/infrastructure/known')return Response.json({known:await guard.known(body.owner)});
+    return new Response(null,{status:404});
+   }catch(e){return new Response(null,{status:e instanceof InfrastructureLimitError?429:400,headers:e instanceof InfrastructureLimitError?{'Retry-After':String(e.retryAfter)}:{}});}
+  }
   if(path==='/oauth/save'||path==='/oauth/consume'){
    if(request.method!=='POST')return new Response(null,{status:405});
    try{
@@ -64,6 +75,7 @@ export class BrowserAccountStorage {
      const identity=await grants.verify(body.accessToken,MCP_RESOURCE,now);
      if(!identity?.scopes.includes('browser:read'))return new Response(null,{status:401});
      if(path==='/mcp-grant/verify')return Response.json(identity);
+     if(this.env.BROWSER_INFRASTRUCTURE_GUARD_ENABLED==='true')await new InfrastructureGuard(this.state.storage).consume('authenticated',now);
      const account=await this.account(owner),args=body.args||{};
      if(this.env.BROWSER_CURRENT_TAB_ENABLED==='true'&&body.action==='current-tab/create'&&identity.scopes.includes('browser:inspect')&&identity.scopes.includes('browser:report')){
       const job=await account.jobs.createCurrentTab({owner,id:args.id,url:args.url,connectionId:identity.connectionId,now});
@@ -94,11 +106,11 @@ export class BrowserAccountStorage {
      if(body.action==='job/cancel'&&identity.scopes.includes('browser:cancel'))return Response.json(await account.jobs.update(owner,args.id,{action:'cancel',revision:args.revision,now}));
      return new Response(null,{status:403});
     }
-   }catch(e){if(e instanceof UsageLimitError)return Response.json({error:e.code},{status:429});return new Response(null,{status:400});}
+   }catch(e){if(e instanceof InfrastructureLimitError)return Response.json({error:'RATE_LIMITED'},{status:429,headers:{'Retry-After':String(e.retryAfter)}});if(e instanceof UsageLimitError)return Response.json({error:e.code},{status:429});return new Response(null,{status:400});}
    return new Response(null,{status:404});
   }
   const auth=createBrowserAuth({sessionSecret:this.env.BROWSER_SESSION_SECRET});
-  return createAccountGateway({authenticate:auth.authenticate,resolveAccount:owner=>this.account(owner),currentTabEnabled:this.env.BROWSER_CURRENT_TAB_ENABLED==='true',usageEnabled:this.env.BROWSER_USAGE_ENABLED==='true'})(request);
+  return createAccountGateway({authenticate:auth.authenticate,resolveAccount:owner=>this.account(owner),currentTabEnabled:this.env.BROWSER_CURRENT_TAB_ENABLED==='true',usageEnabled:this.env.BROWSER_USAGE_ENABLED==='true',guard:this.env.BROWSER_INFRASTRUCTURE_GUARD_ENABLED==='true'?()=>new InfrastructureGuard(this.state.storage).consume('authenticated',Date.now()):null})(request);
  }
  async alarm(){
   // Only OAuth attempt records are expired here; account data is never deleted.
