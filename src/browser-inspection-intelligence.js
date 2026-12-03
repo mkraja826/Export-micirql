@@ -45,7 +45,18 @@ export function analyzeCurrentTab(input){
   }
   perf.notVerified=['Core Web Vitals','Field performance','Resource waterfall','Repeatability','Server-only response latency'];
  }
+ if(e.technical){
+  const t=e.technical,section=id=>sections.find(s=>s.id===id);
+  section('qa').checks.push(
+   check('duplicate-dom-ids',t.duplicateIdElements?'issue':t.idScanComplete?'observed':'advisory',{duplicateIdElements:t.duplicateIdElements,idElements:t.idElements,complete:t.idScanComplete},'Use unique IDs within the inspected document; repeated IDs can affect labels, fragments and scripts.'),
+   check('image-load-candidates',t.failedImageCandidates?'advisory':t.completedImages===0?'not_applicable':t.imageScanComplete?'observed':'advisory',{completedImages:t.completedImages,failedImageCandidates:t.failedImageCandidates,complete:t.imageScanComplete},'Review completed images with zero intrinsic width; verify actual failures separately.')
+  );
+  section('accessibility').checks.push(check('positive-tabindex',t.positiveTabindexElements?'advisory':t.tabindexScanComplete?'observed':'advisory',{positiveTabindexElements:t.positiveTabindexElements,complete:t.tabindexScanComplete},'Review keyboard order and avoid unnecessary positive tabindex values.'));
+  const links=section('links');links.state='partial';
+  links.checks.push(check('same-document-fragments',t.unresolvedFragmentLinks?'advisory':t.fragmentLinks===0?'not_applicable':t.linkScanComplete?'observed':'advisory',{fragmentLinks:t.fragmentLinks,unresolvedFragmentLinks:t.unresolvedFragmentLinks,complete:t.linkScanComplete},'Review unresolved fragment targets; client-side routing and dynamic anchors may be intentional.'));
+  links.notVerified=['HTTP destination status','External links','Redirect chains','Other documents','Dynamic fragment targets'];
+ }
  const counts={observed:0,issue:0,advisory:0,not_applicable:0};
  for(const section of sections)for(const item of section.checks)counts[item.status]++;
- return {version:e.advanced?2:1,scope:'single-document-single-viewport',state:'partial',source:'customer-approved-browser-measurements',sections,counts,rating:rateCurrentTab(e),overallScore:null,scoreReason:'Insufficient evidence for an overall website quality score.',limitations:['Observations are point-in-time and device-reported, not independently authenticated page measurements.','Counts may be capped at 10000.',e.advanced?'No raw page content, screenshots, resource URLs or network waterfall were collected. Navigation timings are browser-reported snapshots.':'No website content, screenshots or network measurements were collected.']};
+ return {version:e.technical?3:e.advanced?2:1,scope:'single-document-single-viewport',state:'partial',source:'customer-approved-browser-measurements',sections,counts,rating:rateCurrentTab(e),overallScore:null,scoreReason:'Insufficient evidence for an overall website quality score.',limitations:['Observations are point-in-time and device-reported, not independently authenticated page measurements.','Counts may be capped at 10000.',e.advanced?'No raw page content, screenshots, resource URLs or network waterfall were collected. Navigation timings are browser-reported snapshots.':'No website content, screenshots or network measurements were collected.']};
 }
