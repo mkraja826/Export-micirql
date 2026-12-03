@@ -1,3 +1,4 @@
+import {SessionSecurity,securityEnabled} from './browser-session-security.js';
 import {InfrastructureGuard,InfrastructureLimitError} from './browser-infrastructure-guard.js';
 import {BrowserSubscriptions} from './browser-subscriptions.js';
 import {BrowserUsage,UsageLimitError} from './browser-usage.js';
@@ -22,6 +23,28 @@ export class BrowserAccountStorage {
   if(this.env.BROWSER_ACCOUNTS_ENABLED!=='true'||!/^[a-f0-9]{64}$/.test(this.env.BROWSER_SESSION_SECRET||''))return new Response(null,{status:404});
   if(new URL(request.url).origin!=='https://account.internal')return new Response(null,{status:404});
   const path=new URL(request.url).pathname;
+  const localAuth=createBrowserAuth({sessionSecret:this.env.BROWSER_SESSION_SECRET});
+  const sessionSecurity=new SessionSecurity(this.state.storage);
+  const authenticate=async req=>{
+   const identity=await localAuth.authenticate(req);
+   if(identity?.kind==='session'&&securityEnabled(this.env)&&!await sessionSecurity.verify(req.headers.get('authorization').slice(7),Date.now()))return null;
+   return identity;
+  };
+  if(path.startsWith('/session/')){
+   if(!securityEnabled(this.env)||request.method!=='POST')return new Response(null,{status:404});
+   try{
+    const identity=await localAuth.authenticate(request);
+    if(identity?.kind!=='session')return new Response(null,{status:401});
+    const token=request.headers.get('authorization').slice(7),now=Date.now();
+    const body=await readJsonLimited(request,8192);
+    if(path==='/session/register'){await this.account(identity.owner);return Response.json(await sessionSecurity.register(token,Number(token.split('.')[3]),now));}
+    if(path==='/session/verify')return Response.json({active:await sessionSecurity.verify(token,now)});
+    if(path==='/session/revoke')return Response.json({revoked:await sessionSecurity.revoke(token)});
+    if(path==='/session/consent/create')return Response.json(await sessionSecurity.createConsent(token,body.grant,now));
+    if(path==='/session/consent/consume')return Response.json({consumed:await sessionSecurity.consumeConsent(token,body.grant,body.challenge,now)});
+    return new Response(null,{status:404});
+   }catch{return new Response(null,{status:400});}
+  }
   if(path.startsWith('/infrastructure/')){
    if(this.env.BROWSER_INFRASTRUCTURE_GUARD_ENABLED!=='true'||request.method!=='POST')return new Response(null,{status:404});
    try{
@@ -62,7 +85,7 @@ export class BrowserAccountStorage {
     if(typeof owner!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(owner))throw Error('Invalid owner');
     const grants=new BrowserMcpGrants(this.state.storage,owner,{clients:new Map([...await loadRegisteredClients(this.env),...configuredMcpClients(this.env)])});
     if(['/mcp-grant/issue','/mcp-grant/list','/mcp-grant/revoke'].includes(path)){
-     const auth=createBrowserAuth({sessionSecret:this.env.BROWSER_SESSION_SECRET}),identity=await auth.authenticate(request);
+     const identity=await authenticate(request);
      if(identity?.kind!=='session'||identity.owner!==owner)return new Response(null,{status:401});
      await this.account(owner);
      if(path==='/mcp-grant/list')return Response.json({connections:await grants.list(now)});
@@ -109,8 +132,7 @@ export class BrowserAccountStorage {
    }catch(e){if(e instanceof InfrastructureLimitError)return Response.json({error:'RATE_LIMITED'},{status:429,headers:{'Retry-After':String(e.retryAfter)}});if(e instanceof UsageLimitError)return Response.json({error:e.code},{status:429});return new Response(null,{status:400});}
    return new Response(null,{status:404});
   }
-  const auth=createBrowserAuth({sessionSecret:this.env.BROWSER_SESSION_SECRET});
-  return createAccountGateway({authenticate:auth.authenticate,resolveAccount:owner=>this.account(owner),currentTabEnabled:this.env.BROWSER_CURRENT_TAB_ENABLED==='true',usageEnabled:this.env.BROWSER_USAGE_ENABLED==='true',guard:this.env.BROWSER_INFRASTRUCTURE_GUARD_ENABLED==='true'?async()=>{await new InfrastructureGuard(this.state.storage).consume('authenticated',Date.now());await this.scheduleMaintenance();}:null})(request);
+  return createAccountGateway({authenticate,resolveAccount:owner=>this.account(owner),currentTabEnabled:this.env.BROWSER_CURRENT_TAB_ENABLED==='true',usageEnabled:this.env.BROWSER_USAGE_ENABLED==='true',guard:this.env.BROWSER_INFRASTRUCTURE_GUARD_ENABLED==='true'?async()=>{await new InfrastructureGuard(this.state.storage).consume('authenticated',Date.now());await this.scheduleMaintenance();}:null})(request);
  }
  async scheduleMaintenance(){
   const storage=this.state.storage;
