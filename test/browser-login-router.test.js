@@ -1,3 +1,4 @@
+import {sealContinuation} from '../src/browser-session-security.js';
 import {BrowserJobStore} from '../src/browser-job-store.js';
 import {createBrowserAuth} from '../src/browser-auth.js';
 import test from 'node:test';
@@ -92,4 +93,22 @@ test('report dashboard exports are authenticated, owner-bound and expire after 2
   assert.equal(body.includes(session.token),false);
  }
  assert.equal((await f.send('/report?id=expired&format=csv','GET',{cookie})).status,404);
+});
+
+test('hardened Google and GitHub login resumes local authorization and logout revokes token',async()=>{
+ for(const name of ['google','github']){
+  const f=fixture();f.env.BROWSER_SESSION_SECURITY_ENABLED='true';
+  const resume='/oauth/micirql/authorize?client_id=client&state=sample';
+  const sealed=await sealContinuation(resume,f.env.BROWSER_SESSION_SECRET,Date.now());
+  const start=await f.send('/'+name+'/start','POST',{origin,cookie:'__Host-micirql-resume='+sealed});
+  assert.equal(start.status,303);
+  const state=new URL(start.headers.get('location')).searchParams.get('state');
+  const binding=start.headers.getSetCookie().find(s=>s.startsWith('__Host-micirql-login=')).split(';')[0];
+  const result=await f.send((name==='google'?'/callback':'/github/callback')+'?code=example&state='+state,'GET',{cookie:binding});
+  assert.equal(result.status,303);assert.equal(result.headers.get('location'),resume);
+  const session=result.headers.getSetCookie().find(s=>s.startsWith('__Host-micirql-session=')).split(';')[0];
+  assert.match(await (await f.send('','GET',{cookie:session})).text(),/You are signed in/);
+  assert.equal((await f.send('/logout','POST',{origin,cookie:session})).status,303);
+  assert.equal((await f.send('/device/issue','POST',{origin,cookie:session})).status,401);
+ }
 });
