@@ -62,3 +62,28 @@ test('past due, disputed, cancelled and expired snapshots do not grant paid acce
  assert.equal((await u.get(owner,now)).plan,'free');
  await assert.rejects(s.applyVerifiedSnapshot(owner,snapshot({revision:2,paidThrough:now+371*day}),now));
 });
+
+test('replacement requires expired terminal cancellation, fences retired IDs and preserves usage',async()=>{
+ const {subscriptions:s,usage:u}=fixture();
+ await s.bind(owner,{provider:'testpay',subscriptionId:'sub_one'},now);
+ await s.applyVerifiedSnapshot(owner,snapshot(),now);
+ await u.storage.transaction(tx=>u.consume(tx,owner,'complete',now));
+ const change={provider:'testpay',previousSubscriptionId:'sub_one',previousRevision:2,subscriptionId:'sub_two'};
+ await assert.rejects(s.replaceCancelled(owner,change,now+1));
+ await s.applyVerifiedSnapshot(owner,snapshot({revision:2,status:'cancel_at_period_end',paidThrough:now+1000}),now+1);
+ await assert.rejects(s.replaceCancelled(owner,change,now+1001));
+ await s.applyVerifiedSnapshot(owner,snapshot({revision:3,status:'cancelled',paidThrough:now+1000}),now+2);
+ const verified={...change,previousRevision:3};
+ await assert.rejects(s.replaceCancelled(owner,verified,now+3));
+ await assert.rejects(s.applyVerifiedSnapshot(owner,snapshot({revision:4}),now+3),/terminal/);
+ const outcomes=await Promise.allSettled([s.replaceCancelled(owner,verified,now+1001),s.replaceCancelled(owner,{...verified,subscriptionId:'sub_three'},now+1001)]);
+ assert.equal(outcomes.filter(r=>r.status==='fulfilled').length,1);
+ assert.equal((await u.get(owner,now+1001)).plan,'free');
+ assert.equal((await u.get(owner,now+1001)).completed,1);
+ await assert.rejects(s.applyVerifiedSnapshot(owner,snapshot({revision:99}),now+1002),/binding mismatch/);
+ await s.applyVerifiedSnapshot(owner,snapshot({subscriptionId:'sub_two',priceId:'price_pro'}),now+1002);
+ assert.equal((await u.get(owner,now+1002)).plan,'pro');
+ assert.equal((await u.get(owner,now+1002)).completed,1);
+ await s.applyVerifiedSnapshot(owner,snapshot({subscriptionId:'sub_two',revision:2,status:'cancelled',paidThrough:now+1003}),now+1003);
+ await assert.rejects(s.replaceCancelled(owner,{provider:'testpay',previousSubscriptionId:'sub_two',previousRevision:2,subscriptionId:'sub_one'},now+1004),/Retired/);
+});
