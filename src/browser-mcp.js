@@ -1,3 +1,4 @@
+import {intentFor,intentDeclarations,intentReceipt} from './browser-intent-tools.js';
 import {browserOrigin} from './browser-environment.js';
 import {requireBetaOwner} from './browser-beta-admission.js';
 import {authenticateBrowserRequest} from './browser-session-security.js';
@@ -25,9 +26,9 @@ const response=(data,status=200,extra={})=>Response.json(data,{status,headers:{'
 const rpc=(id,result)=>response({jsonrpc:'2.0',id,result});
 const error=(id,code,message,status=200)=>response({jsonrpc:'2.0',id,error:{code,message}},status);
 const supportedVersions=Object.freeze(['2025-03-26','2025-06-18','2025-11-25']);
-const scopeForTool=name=>name==='request_current_tab_inspection'?['browser:read','browser:inspect','browser:report']:['get_current_tab_report','get_multipage_report','get_multiviewport_report'].includes(name)?['browser:read','browser:report']:name==='cancel_job'?['browser:read','browser:cancel']:['browser:read'];
+const scopeForTool=name=>(name==='request_current_tab_inspection'||intentFor(name))?['browser:read','browser:inspect','browser:report']:['get_current_tab_report','get_multipage_report','get_multiviewport_report'].includes(name)?['browser:read','browser:report']:name==='cancel_job'?['browser:read','browser:cancel']:['browser:read'];
 function describeTool(tool,oauth){
- const writes=['request_current_tab_inspection','cancel_job'].includes(tool.name);
+ const writes=['request_current_tab_inspection','cancel_job'].includes(tool.name)||!!intentFor(tool.name);
  const annotations={readOnlyHint:!writes,destructiveHint:tool.name==='cancel_job',idempotentHint:tool.name!=='cancel_job',openWorldHint:false};
  return {...tool,annotations,...(oauth?{securitySchemes:[{type:'oauth2',scopes:scopeForTool(tool.name)}],_meta:{securitySchemes:[{type:'oauth2',scopes:scopeForTool(tool.name)}]}}:{})};
 }
@@ -84,7 +85,7 @@ export async function routeBrowserMcp(request,env){
  const permitted=tools.filter(t=>!oauth||t.name!=='cancel_job'||identity.scopes.includes('browser:cancel'));
  if(currentTabEnabled&&identity.scopes.includes('browser:report')){
   permitted.push(currentTabTools[1],multipageTool,multiviewportTool);
-  if(identity.scopes.includes('browser:inspect'))permitted.push(currentTabTools[0]);
+  if(identity.scopes.includes('browser:inspect'))permitted.push(currentTabTools[0],...intentDeclarations());
  }
  if(oauth&&env.BROWSER_USAGE_ENABLED==='true')permitted.push(usageTool);
  if(msg.method==='tools/list')return rpc(id,{tools:permitted.map(t=>describeTool(t,oauth))});
@@ -113,6 +114,12 @@ export async function routeBrowserMcp(request,env){
    return rpc(id,content(await call(name==='get_multipage_report'?'current-tab/multipage':'current-tab/multiviewport',{ids:args.ids})));
   }
   if(typeof args.id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(args.id))throw Error('Invalid job ID');
+  const intent=intentFor(name);
+  if(intent){
+   if(typeof args.url!=='string'||args.url.length>2048)throw Error('Invalid target');
+   const job=await call('current-tab/create',{id:args.id,url:args.url});
+   return rpc(id,content(intentReceipt(intent,job)));
+  }
   if(name==='request_current_tab_inspection'){
    if(typeof args.url!=='string'||args.url.length>2048)throw Error('Invalid target');
    return rpc(id,content({...await call('current-tab/create',{id:args.id,url:args.url}),requiresUserApproval:true,automaticNavigation:false}));
