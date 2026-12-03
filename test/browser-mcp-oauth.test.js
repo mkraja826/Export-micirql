@@ -55,7 +55,7 @@ test('authorization code exchange is single-use and read-only grants cannot canc
 test('approved current-tab report exports are connection-bound and preserve JSON compatibility',async()=>{
  const f=await fixture();f.env.BROWSER_CURRENT_TAB_ENABLED='true';
  async function connect(){
-  const approve=new URLSearchParams(f.params);approve.set('scope','browser:read browser:inspect browser:report');approve.set('decision','allow');
+  const approve=new URLSearchParams(f.params);approve.set('scope','browser:read browser:inspect browser:report browser:cancel');approve.set('decision','allow');
   const res=await f.form(base+'/authorize',approve,{origin,cookie:f.cookie});assert.equal(res.status,303);
   const code=new URL(res.headers.get('location')).searchParams.get('code');
   const exchange=new URLSearchParams({grant_type:'authorization_code',code,client_id:'client',redirect_uri:redirectUri,resource:MCP_RESOURCE,code_verifier:verifier});
@@ -71,9 +71,21 @@ test('approved current-tab report exports are connection-bound and preserve JSON
  const queued=await call(token,'request_current_tab_inspection',{id,url});assert.equal(queued.state,'queued');
  assert.equal((await call(token,'get_current_tab_report',{id})).report,null);
  const evidence={headings:4,h1:1,images:5,imagesMissingAlt:2,links:10,hasTitle:false,hasDescription:false,hasViewport:true,horizontalOverflow:true,viewportWidth:1440};
- const complete=await account('current-tab/complete',{id,revision:0,url,evidence,shareApproved:true},device);assert.equal(complete.status,200);
+ const list=await account('current-tab/pending',{},device);
+ const {jobs}=await list.json();assert.equal(jobs.length,1);assert.equal(jobs[0].clientId,'client');
+ const connectionId=jobs[0].connectionId;
+ assert.equal((await call(other,'get_job_status',{id})).job,null);
+ assert.equal((await call(other,'cancel_job',{id,revision:0})).error,'REQUEST_REJECTED');
+ assert.equal((await account('current-tab/complete',{id,revision:0,url,evidence,shareApproved:true,connectionId:'0'.repeat(32)},device)).status,400);
+ const complete=await account('current-tab/complete',{id,revision:0,url,evidence,shareApproved:true,connectionId},device);assert.equal(complete.status,200);
  const json=await call(token,'get_current_tab_report',{id});assert.deepEqual(json.report.evidence,evidence);
  assert.equal(json.report.document.executiveSummary.issueCount,3);assert.equal(json.report.analysis.overallScore,null);
  const md=await call(token,'get_current_tab_report',{id,format:'markdown'});assert.equal(md.format,'markdown');assert.match(md.report,/Overall website score: not issued/);
  assert.equal((await call(other,'get_current_tab_report',{id,format:'markdown'})).report,null);
+ const pendingId='revoke-test';await call(token,'request_current_tab_inspection',{id:pendingId,url});
+ const stub=f.env.BROWSER_ACCOUNTS.get('accountA');
+ const revoke=await stub.fetch(new Request('https://account.internal/mcp-grant/revoke',{method:'POST',headers:{Authorization:'Bearer '+f.token,'Content-Type':'application/json'},body:JSON.stringify({owner:'accountA',connectionId})}));assert.equal(revoke.status,200);
+ assert.equal((await (await account('current-tab/pending',{},device)).json()).jobs.length,0);
+ assert.equal((await account('current-tab/complete',{id:pendingId,revision:0,url,evidence,shareApproved:true,connectionId},device)).status,400);
+ assert.equal((await f.mcp(token,'tools/list')).status,401);
 });
