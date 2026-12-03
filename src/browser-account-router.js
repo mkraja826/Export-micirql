@@ -1,3 +1,4 @@
+import {betaAllows} from './browser-beta-admission.js';
 import {authenticateBrowserRequest} from './browser-session-security.js';
 import {requireKnownOwner,publicGuard} from './browser-infrastructure-guard.js';
 import {createBrowserAuth} from './browser-auth.js';
@@ -14,7 +15,7 @@ export async function routeBrowserAccount(request,env){
  try{
   const limited=await publicGuard(env,'account');if(limited)return limited;
   const identity=await authenticateBrowserRequest(env,request);
-  if(!identity)return json({error:'UNAUTHORIZED'},401);
+  if(!identity||!betaAllows(env,identity.owner))return json({error:'UNAUTHORIZED'},401);
   if(identity.kind!=='session')await requireKnownOwner(env,identity.owner);
   const body=await readJsonLimited(request,16384);
   if(!body||typeof body!=='object'||Array.isArray(body))return json({error:'INVALID_REQUEST'},400);
