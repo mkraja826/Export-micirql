@@ -36,3 +36,21 @@ The existing chromium-commercial job now produces the staging-only ZIP and the W
 This is evidence for operator review, not a deployment-ready signature or a deployment authorization. The manifest intentionally leaves candidateCIComplete, deploymentApproved and deployed false. PR checks may build a synthetic merge checkout; compare the recorded SHA against the exact approved checkout and regenerate from that SHA if they differ. Verify the full five-check release gate independently. The deployed version, target Cloudflare account, route and storage namespace must still be verified by an authorized operator.
 
 No staging deployment workflow has been added: do not use the production workflow to deploy staging. Actual disabled staging commissioning remains blocked by explicit operator approval, Cloudflare access and domain/namespace verification. No new feature flags, credentials or paid services are enabled.
+
+## Build 58 — read-only Cloudflare inventory
+
+An authorized operator can now check the account's custom-domain and Durable Object namespace records before and after disabled staging deployment using scripts/cloudflare-staging-inventory.mjs. Supply CLOUDFLARE_ACCOUNT_ID and a separate account-scoped CLOUDFLARE_READ_TOKEN through the local environment or an approved secret interface; never commit credentials or send them in chat. Use the narrow read-only Workers permission accepted by both list endpoints, not the production deploy token.
+
+```sh
+node scripts/cloudflare-staging-inventory.mjs before
+# Only after separately approved disabled deployment:
+node scripts/cloudflare-staging-inventory.mjs after
+```
+
+The script performs only fixed HTTPS GET calls to the official Cloudflare custom-domain and Durable Object namespace list APIs, rejects redirects and oversized or incomplete responses, and emits sanitized check outcomes rather than account IDs, tokens or namespace IDs. It requires the expected two production custom domains and detects conflicting staging Worker domains. Before deployment, absent staging records are acceptable. After deployment, the staging domain must be mapped to the staging Worker with previews disabled, and the staging SQLite namespace must have an ID distinct from the production namespace. The script fails closed on ambiguity and pagination rather than claiming completeness from partial results.
+
+References:
+- https://developers.cloudflare.com/api/resources/workers/subresources/domains/methods/list/
+- https://developers.cloudflare.com/api/resources/durable_objects/subresources/namespaces/methods/list/
+
+Inventory alone cannot verify all DNS/route conflicts, actual active Worker bindings, version identity, provider credentials, costs or approval. An account that does not match the assumed production custom-domain/namespace layout requires operator review, not a forced deployment. Review those remaining gates manually. No live inventory query, credential provisioning, deployment or DNS change was performed in Build 58; the test suite uses fixture API responses.
