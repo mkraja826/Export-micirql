@@ -27,6 +27,26 @@ export class BrowserSubscriptions{
    return {bound:true};
   });
  }
+ // Internal replacement after authoritative terminal cancellation and trusted
+ // ownership verification of the NEW subscription. This does not call a
+ // provider or enable paid access. Retired identifiers cannot be reused.
+ async replaceCancelled(owner,{provider,previousSubscriptionId,previousRevision,subscriptionId},now){
+  if(!identifier(provider)||!identifier(previousSubscriptionId)||!identifier(subscriptionId)||previousSubscriptionId===subscriptionId||!Number.isSafeInteger(previousRevision)||previousRevision<1||!time(now))throw Error('Invalid replacement');
+  const key=this.key(owner),prefix='subscription-retired:'+owner+':';
+  return this.storage.transaction(async tx=>{
+   const prior=await tx.get(key);
+   if(prior?.owner!==owner||prior.provider!==provider||prior.subscriptionId!==previousSubscriptionId||prior.revision!==previousRevision||prior.status!=='cancelled'||!time(prior.paidThrough)||prior.paidThrough>now||now<(prior.updatedAt??prior.createdAt))throw Error('Terminal cancellation required');
+   const oldKey=prefix+provider+':'+previousSubscriptionId,newKey=prefix+provider+':'+subscriptionId;
+   if(await tx.get(oldKey)||await tx.get(newKey))throw Error('Retired subscription cannot be reused');
+   const countKey='subscription-replacement-count:'+owner,count=await tx.get(countKey)??0;
+   if(!Number.isSafeInteger(count)||count<0||count>=24)throw Error('Replacement capacity reached');
+   await tx.put(oldKey,{provider,subscriptionId:previousSubscriptionId,revision:previousRevision,retiredAt:now});
+   await tx.put(countKey,count+1);
+   await tx.put(key,{owner,provider,subscriptionId,revision:0,status:'pending',createdAt:now});
+   await tx.delete('entitlement:'+owner);
+   return {replaced:true,status:'pending',plan:'free',entitlementAuthorized:false};
+  });
+ }
  // Input is a normalized authoritative provider snapshot, not a webhook body.
  // Adapter must reconcile provider state and allocate monotonic revisions;
  // provider timestamps alone do not establish reliable ordering.
@@ -49,6 +69,7 @@ export class BrowserSubscriptions{
     return {applied:false,reason:'duplicate'};
    }
    if(now<(prior.updatedAt??prior.createdAt))throw Error('Clock regression');
+   if(prior.status==='cancelled'&&input.status!=='cancelled')throw Error('Cancelled subscription is terminal');
    const entitled=paidStates.has(input.status)&&input.paidThrough>now;
    const next={...prior,priceId:input.priceId,plan,status:input.status,paidThrough:input.paidThrough,
     revision:input.revision,fingerprint,updatedAt:now};
