@@ -7,3 +7,24 @@ The separate Wrangler configuration names export-micirql-staging and uses its ow
 Before deployment: obtain approval for the hostname, verify domain ownership and billing/quota implications, register separate Google/GitHub OAuth apps with staging callbacks, provision a distinct random session secret and an approved cohort in staging only. Never reuse production credentials. Set all security controls before opening commercial routes. Do not use production payment keys or enable billing. CI performs dry-run only, not deployment. Actual Cloudflare namespace isolation, staging extension end-to-end workflow and live OAuth/provider testing require an approved deployment. Production config and feature flags are unchanged.
 
 The previous packaging workflow's stale string assertion was updated to check the delegated packager and verifier instead. Build 50 passed Cloudflare and Chromium but failed full regression and validation due to the outdated ZIP assertion. The new candidate requires all checks to pass.
+
+## Build 56 — disabled staging commissioning
+
+First deploy the disabled source baseline, not an activated beta overlay. The new read-only commissioning planner requires the exact clean tracked candidate checkout and all five successful candidate checks. Run:
+
+```sh
+node scripts/staging-commissioning.mjs --plan FULL_SHA
+```
+
+Optional GITHUB_TOKEN is read only for GitHub check lookup; never paste it into chat or log it. A verified plan lists staging-only local preparation commands, including the existing Wrangler dry-run and staging ZIP packager. It never calls Wrangler, writes configuration or issues a deployment. Review workflow provenance and the candidate before approving a deployment.
+
+### Operator commissioning sequence (approval required)
+
+1. Confirm control of beta.micirql.com, target Cloudflare account, anticipated free-tier/quota implications, exact candidate SHA and the disabled staging configuration. Record current production Worker version and routes independently; record existing staging version if present.
+2. Verify the planned Worker name is export-micirql-staging and the sole custom domain is beta.micirql.com. Confirm no route conflict and no external production Durable Object binding. Run the dry-run and package verification on the approved checkout.
+3. Obtain explicit approval for the disabled staging deployment, then use only the staging Wrangler configuration. Do not run the production deploy workflow. Review actual Worker deployment ID, domain, namespace and binding configuration through Cloudflare. A same-named class alone does not prove namespace isolation.
+4. After deployment, run `node scripts/staging-commissioning.mjs --probe-disabled`. The probe makes eleven fixed-origin unauthenticated GET requests, rejects redirects, requires no-store and expected status/content (bounded JSON for structured endpoints), and prints only check names, status and pass/fail. It checks the staging identity response, disabled account/login/MCP/OAuth routes, absent legacy rendering/discovery and blocked remote job routes. It does not test enabled POST behavior or prove the deployed version, namespace or production health. Verify those separately.
+5. Keep commercial flags off, private admission on and the cohort empty. Independently verify unchanged production routes and baseline smoke behavior. Only after separate activation approval provision distinct provider OAuth credentials and a random staging session secret through Cloudflare's secret interface. Register exact staging provider callbacks; never use production secrets. Use an operator-verified test cohort and reviewed client configuration. No payment secrets, billing or unrestricted quick-audit fetching.
+6. Record sanitized evidence of each gate. If disabled smoke or isolation fails, halt commissioning. Restore the recorded previous staging version if one exists; for a first deployment keep accounts disabled and remove the staging route only with operator approval if necessary. Do not delete Durable Object data, rotate production secrets, or switch production routes as a staging rollback step. Re-probe after any approved rollback.
+
+Tests execute the actual disabled staging router using an in-process fixture, with failure cases for wrong responses, activation, caching, redirects, oversized JSON and transport errors. This adds a source-level commissioning harness, not a live deployment acceptance record. No DNS, secrets, Cloudflare operations, or live probe has been performed by Build 56.
