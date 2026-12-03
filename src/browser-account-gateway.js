@@ -1,6 +1,7 @@
+import {UsageLimitError} from './browser-usage.js';
 // Authentication is injected by the host and must validate account sessions.
 // Device tokens are scoped to a single account and cannot issue invitations.
-export function createAccountGateway({authenticate,resolveAccount,now=Date.now,currentTabEnabled=false}){
+export function createAccountGateway({authenticate,resolveAccount,now=Date.now,currentTabEnabled=false,usageEnabled=false}){
  return async function handle(request){
   const path=new URL(request.url).pathname;
   if(!path.startsWith('/api/browser/'))return new Response(null,{status:404});
@@ -16,6 +17,7 @@ export function createAccountGateway({authenticate,resolveAccount,now=Date.now,c
    const account=await resolveAccount(identity.owner);
    const t=now();
    if(identity.kind==='session'){
+    if(usageEnabled&&path==='/api/browser/usage/get')return reply(await account.usage.get(identity.owner,t));
     if(currentTabEnabled&&path==='/api/browser/report/list')return reply({reports:await account.jobs.listCurrentTabReports(identity.owner,t)});
     if(currentTabEnabled&&path==='/api/browser/report/get')return reply({report:await account.jobs.getCurrentTabReport(identity.owner,body.id,t)});
     switch(path){
@@ -37,6 +39,6 @@ export function createAccountGateway({authenticate,resolveAccount,now=Date.now,c
     if(path==='/api/browser/device/status')return reply({connected:true});
    }
    return reply({error:'FORBIDDEN'},403);
-  }catch{return reply({error:'REQUEST_REJECTED'},400);}
+  }catch(e){return e instanceof UsageLimitError?reply({error:e.code},429):reply({error:'REQUEST_REJECTED'},400);}
  };
 }
