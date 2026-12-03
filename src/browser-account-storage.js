@@ -1,3 +1,4 @@
+import {buildMultipageReport} from './browser-multipage-report.js';
 import {buildCurrentTabReport,renderCurrentTabMarkdown} from './browser-professional-report.js';
 import {BrowserMcpClientRegistry,registrationPolicy,loadRegisteredClients} from './browser-mcp-client-registry.js';
 import {BrowserMcpGrants,MCP_RESOURCE} from './browser-mcp-grants.js';
@@ -75,6 +76,10 @@ export class BrowserAccountStorage {
       if(args.format==='markdown')return Response.json({format:'markdown',report:renderCurrentTabMarkdown(document),jobState:job.state});
       if(args.format!==undefined&&args.format!=='json')return new Response(null,{status:400});
       return Response.json({report:{url:job.request.url,state:'partial',evidence:job.summary,analysis:document.analysis,document},jobState:job.state});
+     }
+     if(this.env.BROWSER_CURRENT_TAB_ENABLED==='true'&&body.action==='current-tab/multipage'&&identity.scopes.includes('browser:report')){
+      const sources=await account.jobs.getMultipageSources(owner,identity.connectionId,args.ids,now);
+      return Response.json({report:buildMultipageReport(sources)});
      }
      if(body.action==='pair/list')return Response.json({devices:await account.pairing.list(now)});
      if(body.action==='job/get')return Response.json({job:await account.jobs.get(owner,args.id)??null});
