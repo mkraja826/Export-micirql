@@ -18,6 +18,7 @@ const currentTabTools=[
 ];
 const multipageTool={name:'get_multipage_report',description:'Combine two to ten previously approved and shared distinct same-origin page reports from this AI connection. No navigation or site-wide rating.',inputSchema:schema({ids:{type:'array',items:idSchema,minItems:2,maxItems:10,uniqueItems:true}},['ids'])};
 const multiviewportTool={name:'get_multiviewport_report',description:'Compare two to ten previously shared reports of the same exact page at distinct measured viewport widths. No device emulation or automatic resizing.',inputSchema:schema({ids:{type:'array',items:idSchema,minItems:2,maxItems:10,uniqueItems:true}},['ids'])};
+const usageTool={name:'get_usage',description:'Read monthly accepted current-tab report usage and request limits. No billing actions.',inputSchema:schema({})};
 const response=(data,status=200,extra={})=>Response.json(data,{status,headers:{'Cache-Control':'no-store',...extra}});
 const rpc=(id,result)=>response({jsonrpc:'2.0',id,result});
 const error=(id,code,message,status=200)=>response({jsonrpc:'2.0',id,error:{code,message}},status);
@@ -68,6 +69,7 @@ export async function routeBrowserMcp(request,env){
   permitted.push(currentTabTools[1],multipageTool,multiviewportTool);
   if(identity.scopes.includes('browser:inspect'))permitted.push(currentTabTools[0]);
  }
+ if(oauth&&env.BROWSER_USAGE_ENABLED==='true')permitted.push(usageTool);
  if(msg.method==='tools/list')return rpc(id,{tools:permitted});
  if(msg.method!=='tools/call')return error(id,-32601,'Method not found');
  const name=msg.params?.name,args=msg.params?.arguments??{},tool=permitted.find(t=>t.name===name);
@@ -75,6 +77,7 @@ export async function routeBrowserMcp(request,env){
  async function call(path,body){
   if(oauth){
    const result=await stub.fetch(new Request('https://account.internal/mcp-grant/call',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({owner:identity.owner,accessToken,action:path,args:body})}));
+   if(result.status===429){const data=await result.json();const e=Error('Quota exceeded');e.code=data.error;throw e;}
    if(!result.ok)throw Error('Account operation rejected');return result.json();
   }
   const res=await routeBrowserAccount(new Request(origin+'/api/browser/'+path,{method:'POST',headers:{Authorization:request.headers.get('Authorization'),'Content-Type':'application/json'},body:JSON.stringify(body)}),env);
@@ -83,6 +86,7 @@ export async function routeBrowserMcp(request,env){
  try{
   if(name==='list_browser_capabilities')return rpc(id,content({executionEnabled:false,reportAccessEnabled:currentTabEnabled&&identity.scopes.includes('browser:report'),currentTabRequestsEnabled:currentTabEnabled&&identity.scopes.includes('browser:inspect')&&identity.scopes.includes('browser:report'),capabilities:TOOL_IDS.map(tool=>({tool,status:'planning_only'}))}));
   if(name==='plan_browser_inspection')return rpc(id,content({request:validateBrowserJob(args),jobCreated:false,executionEnabled:false}));
+  if(name==='get_usage')return rpc(id,content(await call('usage/get',{})));
   if(name==='get_browser_status'){
    const {devices}=await call('pair/list',{});
    return rpc(id,content({activeCredentials:devices.length,onlineStatus:'not_verified',executionEnabled:false}));
@@ -105,5 +109,5 @@ export async function routeBrowserMcp(request,env){
    if(!Number.isSafeInteger(args.revision)||args.revision<0)throw Error('Invalid revision');
    return rpc(id,content({job:publicJob(await call('job/cancel',{id:args.id,revision:args.revision}),identity.owner)}));
   }
- }catch{return rpc(id,{isError:true,...content({error:'REQUEST_REJECTED'})});}
+ }catch(e){return rpc(id,{isError:true,...content({error:['INSPECTION_QUOTA_EXCEEDED','REQUEST_QUOTA_EXCEEDED'].includes(e.code)?e.code:'REQUEST_REJECTED'})});}
 }
