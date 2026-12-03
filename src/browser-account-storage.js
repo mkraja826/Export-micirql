@@ -1,3 +1,4 @@
+import {BrowserMcpClientRegistry,registrationPolicy,loadRegisteredClients} from './browser-mcp-client-registry.js';
 import {BrowserMcpGrants,MCP_RESOURCE} from './browser-mcp-grants.js';
 import {configuredMcpClients} from './browser-mcp-oauth.js';
 import {BrowserLoginState} from './browser-login-state.js';
@@ -29,12 +30,21 @@ export class BrowserAccountStorage {
     return Response.json(await login.consume(body.state,body.binding,body.provider));
    }catch{return new Response(null,{status:400});}
   }
+  if(path.startsWith('/mcp-registration/')){
+   if(this.env.BROWSER_MCP_ENABLED!=='true'||this.env.BROWSER_MCP_OAUTH_ENABLED!=='true'||this.env.BROWSER_MCP_DCR_ENABLED!=='true'||request.method!=='POST')return new Response(null,{status:404});
+   try{
+    const registry=new BrowserMcpClientRegistry(this.state.storage,registrationPolicy(this.env));
+    if(path==='/mcp-registration/list')return Response.json(await registry.list());
+    if(path==='/mcp-registration/register')return Response.json(await registry.register(await readJsonLimited(request,8192),Date.now()),{status:201});
+   }catch{return Response.json({error:'invalid_client_metadata'},{status:400});}
+   return new Response(null,{status:404});
+  }
   if(path.startsWith('/mcp-grant/')){
    if(this.env.BROWSER_MCP_ENABLED!=='true'||this.env.BROWSER_MCP_OAUTH_ENABLED!=='true'||request.method!=='POST')return new Response(null,{status:404});
    try{
     const body=await readJsonLimited(request,8192),owner=body.owner,now=Date.now();
     if(typeof owner!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(owner))throw Error('Invalid owner');
-    const grants=new BrowserMcpGrants(this.state.storage,owner,{clients:configuredMcpClients(this.env)});
+    const grants=new BrowserMcpGrants(this.state.storage,owner,{clients:new Map([...await loadRegisteredClients(this.env),...configuredMcpClients(this.env)])});
     if(['/mcp-grant/issue','/mcp-grant/list','/mcp-grant/revoke'].includes(path)){
      const auth=createBrowserAuth({sessionSecret:this.env.BROWSER_SESSION_SECRET}),identity=await auth.authenticate(request);
      if(identity?.kind!=='session'||identity.owner!==owner)return new Response(null,{status:401});
