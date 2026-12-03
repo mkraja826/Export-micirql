@@ -1,3 +1,4 @@
+import {BrowserPairing} from '../src/browser-pairing.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {BrowserJobStore} from '../src/browser-job-store.js';
@@ -34,4 +35,18 @@ test('expired and conflicting requests fail closed',async()=>{
  await assert.rejects(jobs.createCurrentTab({owner,id,url,connectionId:'b'.repeat(32),now:1001}));
  await assert.rejects(jobs.createCurrentTab({owner,id:'login',url:'https://example.com/login',connectionId,now:1001}));
  await assert.rejects(jobs.completeCurrentTab(owner,id,{revision:0,url,evidence,shareApproved:true},901000));
+});
+
+test('device revocation after gateway validation prevents transactional evidence acceptance',async()=>{
+ const storage=memory(),jobs=new BrowserJobStore(storage,{usageEnabled:true}),pairing=new BrowserPairing(storage,owner);
+ const invite=await pairing.issue(1000),device=await pairing.redeem(invite.code,'device',1001);
+ await jobs.createCurrentTab({owner,id,url,connectionId,now:1002});
+ const check=await pairing.credentialCheck('device',device.token);
+ assert.equal(await pairing.verify('device',device.token,1003),true);
+ await pairing.revoke('device');
+ await assert.rejects(jobs.completeCurrentTab(owner,id,{revision:0,url,evidence,shareApproved:true},1004,check),/Device unavailable/);
+ assert.equal((await jobs.get(owner,id)).state,'queued');
+ const next=await pairing.issue(1005),fresh=await pairing.redeem(next.code,'device',1006);
+ await jobs.completeCurrentTab(owner,id,{revision:0,url,evidence,shareApproved:true},1007,await pairing.credentialCheck('device',fresh.token));
+ assert.equal((await jobs.get(owner,id)).state,'completed');
 });
