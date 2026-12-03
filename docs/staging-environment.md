@@ -1,0 +1,9 @@
+# Isolated commercial staging — Build 51
+
+Proposed hostname: beta.micirql.com. No DNS, Worker deployment, provider app registration or secret provisioning has been performed.
+
+The separate Wrangler configuration names export-micirql-staging and uses its own SQLite Durable Object namespace (no external production script binding), separate staging entry point, no assets or cloud browser binding, no workers.dev or preview URL. Only commercial routes are exposed. It rejects non-staging hostnames and requires private-beta admission. The cohort is empty and all commercial features are off. The staging package changes popup account origin, credential key and job-client allowlist, and disables website content scripts. Install unpacked in a separate directory and dedicated browser profile. Legacy local popup actions remain available and retain broad permissions; staging account transport does not use production. MCP issuer, resource audience and Google/GitHub callbacks match the explicit environment.
+
+Before deployment: obtain approval for the hostname, verify domain ownership and billing/quota implications, register separate Google/GitHub OAuth apps with staging callbacks, provision a distinct random session secret and an approved cohort in staging only. Never reuse production credentials. Set all security controls before opening commercial routes. Do not use production payment keys or enable billing. CI performs dry-run only, not deployment. Actual Cloudflare namespace isolation, staging extension end-to-end workflow and live OAuth/provider testing require an approved deployment. Production config and feature flags are unchanged.
+
+The previous packaging workflow's stale string assertion was updated to check the delegated packager and verifier instead. Build 50 passed Cloudflare and Chromium but failed full regression and validation due to the outdated ZIP assertion. The new candidate requires all checks to pass.
