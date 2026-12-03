@@ -27,6 +27,36 @@
   "previews": {
     "browser": {
       "binding": "BROWSER"
+    },
+    "durable_objects": {
+      "bindings": [
+        {
+          "name": "BROWSER_ACCOUNTS",
+          "class_name": "BrowserAccountStorage"
+        }
+      ]
+    },
+    "vars": {
+      "BROWSER_ACCOUNTS_ENABLED": "false"
     }
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "BROWSER_ACCOUNTS",
+        "class_name": "BrowserAccountStorage"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "browser-accounts-v1",
+      "new_sqlite_classes": [
+        "BrowserAccountStorage"
+      ]
+    }
+  ],
+  "vars": {
+    "BROWSER_ACCOUNTS_ENABLED": "false"
   }
 }
