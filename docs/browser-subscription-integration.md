@@ -16,3 +16,14 @@ The existing usage feature flag remains false. Pricing and quota limits are prov
 8. Do not collect card details directly. Keep secrets in deployment secret storage and logs free of payment credentials.
 
 The current revision includes only internal lifecycle methods and read-only status. It is not payment processing or actual provider signature verification.
+
+## Razorpay candidate adapter (Build 42)
+
+Razorpay is the first candidate, subject to merchant approval, fee confirmation and recurring-payment eligibility. The adapter uses Web Crypto to verify the signature over bounded raw notification bytes, verifies the configured merchant account, and returns only reconciliation hints and a body digest. The event ID header is not itself authenticated by the body signature; durable deduplication is still required. The payment lookup is restricted to test keys and a fixed provider host, exact expected invoice, amount and currency, captured status and absence of refunds. No entitlement is granted, no webhook route is exposed, and no live keys are accepted by this component.
+
+Official references:
+- https://razorpay.com/docs/webhooks/validate-test/
+- https://razorpay.com/docs/api/payments/fetch-with-id/
+- https://razorpay.com/subscriptions/
+
+Next: merchant sandbox setup, server-owned checkout/subscription and invoice binding, authoritative paid-period reconciliation, durable replay handling, dispute reconciliation, and complete test-mode lifecycle acceptance. Do not expose the notification handler as a payment activation endpoint. Payment capture alone does not prove a particular subscription period is paid. Keep production billing disabled until approval and live integration review.
