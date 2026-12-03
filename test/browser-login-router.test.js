@@ -1,3 +1,4 @@
+import {BrowserJobStore} from '../src/browser-job-store.js';
 import {createBrowserAuth} from '../src/browser-auth.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -70,7 +71,8 @@ test('report dashboard exports are authenticated, owner-bound and expire after 2
  const auth=createBrowserAuth({sessionSecret:f.env.BROWSER_SESSION_SECRET}),owner='accountA',now=Date.now();
  const session=await auth.issueSession(owner),other=await auth.issueSession('accountB');
  const cookie='__Host-micirql-session='+session.token,foreign='__Host-micirql-session='+other.token;
- const {jobs}=await f.env.BROWSER_ACCOUNTS.get(owner).account(owner);
+ const object=f.env.BROWSER_ACCOUNTS.get(owner);await object.account(owner);
+ const jobs=new BrowserJobStore(object.state.storage); // Seed previously accepted reports for export tests.
  const url='https://example.com/',evidence={headings:4,h1:1,images:5,imagesMissingAlt:2,links:10,hasTitle:false,hasDescription:false,hasViewport:true,horizontalOverflow:true,viewportWidth:1440};
  for(const [id,t] of [['report1',now-1000],['expired',now-86401000]]){
   await jobs.createCurrentTab({owner,id,url,connectionId:'a'.repeat(32),now:t});
