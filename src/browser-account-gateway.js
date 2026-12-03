@@ -1,6 +1,6 @@
 // Authentication is injected by the host and must validate account sessions.
 // Device tokens are scoped to a single account and cannot issue invitations.
-export function createAccountGateway({authenticate,resolveAccount,now=Date.now}){
+export function createAccountGateway({authenticate,resolveAccount,now=Date.now,currentTabEnabled=false}){
  return async function handle(request){
   const path=new URL(request.url).pathname;
   if(!path.startsWith('/api/browser/'))return new Response(null,{status:404});
@@ -28,6 +28,8 @@ export function createAccountGateway({authenticate,resolveAccount,now=Date.now})
    if(identity.kind==='pairing'&&path==='/api/browser/pair/redeem')return reply(await account.pairing.redeem(body.code,body.deviceId,t));
    if(identity.kind==='device'&&await account.pairing.verify(identity.deviceId,identity.token,t)){
     // Only verified devices may claim and update jobs; lease fencing is enforced transactionally.
+    if(currentTabEnabled&&path==='/api/browser/current-tab/pending')return reply({jobs:await account.jobs.pendingCurrentTabs(identity.owner,t)});
+    if(currentTabEnabled&&path==='/api/browser/current-tab/complete')return reply(await account.jobs.completeCurrentTab(identity.owner,body.id,{revision:body.revision,url:body.url,evidence:body.evidence,shareApproved:body.shareApproved},t));
     if(path==='/api/browser/job/claim')return reply(await account.leases.claim(body.id,identity.deviceId,t));
     if(path==='/api/browser/job/update')return reply(await account.leases.update(body.id,identity.deviceId,body.fence,{action:body.action,revision:body.revision,progress:body.progress,resultRef:body.resultRef,errorCode:body.errorCode},t));
     if(path==='/api/browser/device/status')return reply({connected:true});
