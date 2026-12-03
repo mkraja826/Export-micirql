@@ -1,9 +1,10 @@
 // Transport foundation. Integrate with MV3 service worker and approved local adapters before release.
-export function createJobClient({origin,deviceId,token,fetcher=fetch}){
+export function createJobClient({origin,owner,deviceId,token,fetcher=fetch}){
+ if(typeof owner!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(owner))throw Error('Invalid account routing');
  const base=new URL(origin);
  if(base.protocol!=='https:'||!['export.micirql.com','tools.micirql.com'].includes(base.hostname)||base.port||base.username||base.password)throw Error('Untrusted gateway');
  async function call(path,body,signal){
-  const response=await fetcher(new URL('/api/browser/'+path,base.origin),{method:'POST',redirect:'error',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token,'X-Micirql-Device':deviceId},body:JSON.stringify(body),signal});
+  const response=await fetcher(new URL('/api/browser/'+path,base.origin),{method:'POST',redirect:'error',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token,'X-Micirql-Device':deviceId,'X-Micirql-Account':owner},body:JSON.stringify(body),signal});
   if(!response.ok)throw Error('Gateway rejected request: '+response.status);
   return response.json();
  }
