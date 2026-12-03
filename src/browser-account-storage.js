@@ -35,12 +35,15 @@ export class BrowserAccountStorage {
     const body=await readJsonLimited(request,8192),owner=body.owner,now=Date.now();
     if(typeof owner!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(owner))throw Error('Invalid owner');
     const grants=new BrowserMcpGrants(this.state.storage,owner,{clients:configuredMcpClients(this.env)});
-    if(path==='/mcp-grant/issue'){
+    if(['/mcp-grant/issue','/mcp-grant/list','/mcp-grant/revoke'].includes(path)){
      const auth=createBrowserAuth({sessionSecret:this.env.BROWSER_SESSION_SECRET}),identity=await auth.authenticate(request);
      if(identity?.kind!=='session'||identity.owner!==owner)return new Response(null,{status:401});
      await this.account(owner);
+     if(path==='/mcp-grant/list')return Response.json({connections:await grants.list(now)});
+     if(path==='/mcp-grant/revoke')return Response.json({revoked:await grants.revokeConnection(body.connectionId)});
      return Response.json(await grants.issue(body.grant,now));
     }
+    if(path==='/mcp-grant/refresh')return Response.json(await grants.refresh(body.refresh,now));
     if(path==='/mcp-grant/redeem')return Response.json(await grants.redeem(body.exchange,now));
     if(path==='/mcp-grant/verify'||path==='/mcp-grant/call'){
      const identity=await grants.verify(body.accessToken,MCP_RESOURCE,now);
