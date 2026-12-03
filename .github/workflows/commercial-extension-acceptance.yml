@@ -21,9 +21,14 @@ jobs:
         run: npx wrangler deploy --config wrangler.staging.jsonc --dry-run --outdir dist-staging-worker
       - name: Build staging-only extension package
         run: node scripts/package-staging-extension.mjs
+      - name: Generate disabled staging release manifest
+        run: node scripts/staging-release-manifest.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: micirql-staging-extension
-          path: dist/micirql-staging-extension.zip
+          path: |
+            dist/micirql-staging-extension.zip
+            dist/staging-release-manifest.json
+            dist-staging-worker/
           if-no-files-found: error
           retention-days: 7
