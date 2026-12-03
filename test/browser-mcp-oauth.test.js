@@ -89,3 +89,26 @@ test('approved current-tab report exports are connection-bound and preserve JSON
  assert.equal((await account('current-tab/complete',{id:pendingId,revision:0,url,evidence,shareApproved:true,connectionId},device)).status,400);
  assert.equal((await f.mcp(token,'tools/list')).status,401);
 });
+
+test('hardened consent requires a registered session, exact challenge and one-time approval',async()=>{
+ const f=await fixture();f.env.BROWSER_SESSION_SECURITY_ENABLED='true';
+ const authorization=base+'/authorize?'+f.params,headers={cookie:f.cookie};
+ const unauth=await f.oauth(authorization,{headers});
+ assert.equal(unauth.status,303);assert.equal(unauth.headers.get('location'),'/api/browser/login');
+ assert.match(unauth.headers.get('set-cookie'),/__Host-micirql-resume=/);
+ const stub=f.env.BROWSER_ACCOUNTS.get('accountA');
+ const session=action=>stub.fetch(new Request('https://account.internal/session/'+action,{method:'POST',headers:{Authorization:'Bearer '+f.token,'Content-Type':'application/json'},body:'{}'}));
+ assert.equal((await session('register')).status,200);
+ const page=await f.oauth(authorization,{headers});assert.equal(page.status,200);
+ const challenge=(await page.text()).match(/name="consent_challenge" value="([a-f0-9]{64})"/)?.[1];assert.ok(challenge);
+ const approve=new URLSearchParams(f.params);approve.set('decision','allow');
+ assert.equal((await f.form(base+'/authorize',approve,{origin,...headers})).status,400);
+ approve.set('consent_challenge',challenge);
+ const altered=new URLSearchParams(approve);altered.set('scope','browser:read browser:cancel');
+ assert.equal((await f.form(base+'/authorize',altered,{origin,...headers})).status,400);
+ assert.equal((await f.form(base+'/authorize',approve,{origin,...headers})).status,303);
+ assert.equal((await f.form(base+'/authorize',approve,{origin,...headers})).status,400);
+ assert.equal((await session('revoke')).status,200);
+ assert.equal((await f.oauth(authorization,{headers})).status,303);
+ assert.equal((await f.form(base+'/authorize',approve,{origin,...headers})).status,401);
+});
