@@ -1,3 +1,4 @@
+import {validContinuationPath} from './browser-session-security.js';
 // Each login attempt uses a dedicated short-lived storage key. The browser
 // binding is an independently generated random secret held in a secure cookie.
 const providers=new Set(['google','github']);
@@ -8,11 +9,11 @@ export class BrowserLoginState {
  async save(attempt,binding,now=Date.now()){
   if(!attempt||!providers.has(attempt.provider)||!valid(attempt.state)||!valid(attempt.verifier)||!valid(binding)||
    !Number.isSafeInteger(now)||!Number.isSafeInteger(attempt.expiresAt)||
-   attempt.expiresAt<=now||attempt.expiresAt-now>300000)throw Error('Invalid login state');
+   attempt.expiresAt<=now||attempt.expiresAt-now>300000||(attempt.resume!==undefined&&!validContinuationPath(attempt.resume)))throw Error('Invalid login state');
   const key='login:'+await digest(attempt.state),bindingHash=await digest(binding);
   await this.storage.transaction(async tx=>{
    if(await tx.get(key))throw Error('Duplicate login state');
-   await tx.put(key,{provider:attempt.provider,verifier:attempt.verifier,expiresAt:attempt.expiresAt,bindingHash});
+   await tx.put(key,{provider:attempt.provider,verifier:attempt.verifier,expiresAt:attempt.expiresAt,bindingHash,...(attempt.resume?{resume:attempt.resume}:{})});
   });
  }
  async consume(state,binding,provider,now=Date.now()){
@@ -24,7 +25,7 @@ export class BrowserLoginState {
    if(now>=attempt.expiresAt){await tx.delete(key);return null;}
    if(attempt.bindingHash!==bindingHash||attempt.provider!==provider)return null;
    await tx.delete(key);
-   return {provider:attempt.provider,verifier:attempt.verifier,expiresAt:attempt.expiresAt};
+   return {provider:attempt.provider,verifier:attempt.verifier,expiresAt:attempt.expiresAt,...(attempt.resume?{resume:attempt.resume}:{})};
   });
  }
 }
