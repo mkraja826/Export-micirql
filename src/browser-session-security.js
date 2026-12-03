@@ -1,3 +1,4 @@
+import {betaAllows} from './browser-beta-admission.js';
 import {createBrowserAuth} from './browser-auth.js';
 const enc=new TextEncoder(),hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
 const digest=async v=>hex(await crypto.subtle.digest('SHA-256',enc.encode(v)));
@@ -57,6 +58,7 @@ export async function sessionCall(env,owner,token,action,body={}){
 }
 export async function authenticateBrowserRequest(env,request){
  const identity=await createBrowserAuth({sessionSecret:env.BROWSER_SESSION_SECRET}).authenticate(request);
+ if(identity&&!betaAllows(env,identity.owner))return null;
  if(identity?.kind!=='session'||!securityEnabled(env))return identity;
  try{return (await sessionCall(env,identity.owner,request.headers.get('authorization').slice(7),'verify')).active?identity:null;}catch{return null;}
 }
