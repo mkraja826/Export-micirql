@@ -1,3 +1,4 @@
+import {requireKnownOwner,publicGuard} from './browser-infrastructure-guard.js';
 import {createBrowserAuth} from './browser-auth.js';
 import {routeBrowserAccount} from './browser-account-router.js';
 import {validateBrowserJob,TOOL_IDS,VIEWPORTS} from './browser-job-contract.js';
@@ -36,6 +37,7 @@ export async function routeBrowserMcp(request,env){
  if(request.headers.has('origin')&&request.headers.get('origin')!==origin)return response({error:'ORIGIN_DENIED'},403);
  if(request.method!=='POST')return new Response(null,{status:405,headers:{Allow:'POST','Cache-Control':'no-store'}});
  if(!env.BROWSER_ACCOUNTS||!/^[a-f0-9]{64}$/.test(env.BROWSER_SESSION_SECRET||''))return response({error:'ACCOUNT_SERVICE_UNAVAILABLE'},503);
+ const limited=await publicGuard(env,'mcp');if(limited)return limited;
  const auth=createBrowserAuth({sessionSecret:env.BROWSER_SESSION_SECRET});
  let identity,accessToken,stub;
  const oauth=env.BROWSER_MCP_OAUTH_ENABLED==='true';
@@ -45,6 +47,7 @@ export async function routeBrowserMcp(request,env){
   if(!match)return unauthorized();
   accessToken=match[1];const owner=match[2];
   try{
+   await requireKnownOwner(env,owner);
    stub=env.BROWSER_ACCOUNTS.get(env.BROWSER_ACCOUNTS.idFromName(owner));
    const res=await stub.fetch(new Request('https://account.internal/mcp-grant/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({owner,accessToken})}));
    if(!res.ok)return unauthorized();
@@ -109,5 +112,5 @@ export async function routeBrowserMcp(request,env){
    if(!Number.isSafeInteger(args.revision)||args.revision<0)throw Error('Invalid revision');
    return rpc(id,content({job:publicJob(await call('job/cancel',{id:args.id,revision:args.revision}),identity.owner)}));
   }
- }catch(e){return rpc(id,{isError:true,...content({error:['INSPECTION_QUOTA_EXCEEDED','REQUEST_QUOTA_EXCEEDED'].includes(e.code)?e.code:'REQUEST_REJECTED'})});}
+ }catch(e){return rpc(id,{isError:true,...content({error:['INSPECTION_QUOTA_EXCEEDED','REQUEST_QUOTA_EXCEEDED','RATE_LIMITED'].includes(e.code)?e.code:'REQUEST_REJECTED'})});}
 }
