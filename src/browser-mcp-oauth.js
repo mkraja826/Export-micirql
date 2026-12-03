@@ -1,3 +1,4 @@
+import {requireKnownOwner,publicGuard} from './browser-infrastructure-guard.js';
 import {registrationPolicy,loadRegisteredClients} from './browser-mcp-client-registry.js';
 import {readJsonLimited} from './request-limits.js';
 import {createBrowserAuth} from './browser-auth.js';
@@ -35,6 +36,7 @@ async function form(request){
  return new URLSearchParams(new TextDecoder('utf-8',{fatal:true}).decode(all));
 }
 async function account(env,owner,action,body,token){
+ if(!token)await requireKnownOwner(env,owner);
  const stub=env.BROWSER_ACCOUNTS.get(env.BROWSER_ACCOUNTS.idFromName(owner));
  const headers={'Content-Type':'application/json'};if(token)headers.Authorization='Bearer '+token;
  const res=await stub.fetch(new Request('https://account.internal/mcp-grant/'+action,{method:'POST',headers,body:JSON.stringify({owner,...body})}));
@@ -43,6 +45,7 @@ async function account(env,owner,action,body,token){
 export async function routeMcpOAuth(request,env){
  const url=new URL(request.url);
  if(url.origin!==origin||env.BROWSER_ACCOUNTS_ENABLED!=='true'||env.BROWSER_MCP_ENABLED!=='true'||env.BROWSER_MCP_OAUTH_ENABLED!=='true')return json({error:'not_found'},404);
+ const limited=await publicGuard(env,'oauth');if(limited)return limited;
  try{
   const dcr=env.BROWSER_MCP_DCR_ENABLED==='true'&&registrationPolicy(env).size>0;
   if(!env.BROWSER_ACCOUNTS||! /^[a-f0-9]{64}$/.test(env.BROWSER_SESSION_SECRET||''))return json({error:'temporarily_unavailable'},503);
