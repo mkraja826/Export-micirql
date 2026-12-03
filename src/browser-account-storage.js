@@ -1,3 +1,4 @@
+import {BrowserUsage,UsageLimitError} from './browser-usage.js';
 import {buildMultiviewportReport} from './browser-multiviewport-report.js';
 import {buildMultipageReport} from './browser-multipage-report.js';
 import {buildCurrentTabReport,renderCurrentTabMarkdown} from './browser-professional-report.js';
@@ -86,12 +87,13 @@ export class BrowserAccountStorage {
       const sources=await account.jobs.getMultipageSources(owner,identity.connectionId,args.ids,now);
       return Response.json({report:buildMultiviewportReport(sources)});
      }
+     if(this.env.BROWSER_USAGE_ENABLED==='true'&&body.action==='usage/get')return Response.json(await account.usage.get(owner,now));
      if(body.action==='pair/list')return Response.json({devices:await account.pairing.list(now)});
      if(body.action==='job/get')return Response.json({job:await account.jobs.get(owner,args.id)??null});
      if(body.action==='job/cancel'&&identity.scopes.includes('browser:cancel'))return Response.json(await account.jobs.update(owner,args.id,{action:'cancel',revision:args.revision,now}));
      return new Response(null,{status:403});
     }
-   }catch{return new Response(null,{status:400});}
+   }catch(e){if(e instanceof UsageLimitError)return Response.json({error:e.code},{status:429});return new Response(null,{status:400});}
    return new Response(null,{status:404});
   }
   const auth=createBrowserAuth({sessionSecret:this.env.BROWSER_SESSION_SECRET});
@@ -109,6 +111,6 @@ export class BrowserAccountStorage {
    if(bound!==undefined&&bound!==owner)throw Error('Account mismatch');
    if(bound===undefined)await tx.put('account-owner',owner);
   });
-  return {jobs:new BrowserJobStore(this.state.storage),pairing:new BrowserPairing(this.state.storage,owner),leases:new BrowserJobLeases(this.state.storage,owner)};
+  return {jobs:new BrowserJobStore(this.state.storage,{usageEnabled:this.env.BROWSER_USAGE_ENABLED==='true'}),usage:new BrowserUsage(this.state.storage),pairing:new BrowserPairing(this.state.storage,owner),leases:new BrowserJobLeases(this.state.storage,owner)};
  }
 }
