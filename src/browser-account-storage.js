@@ -1,3 +1,5 @@
+import {BrowserLoginState} from './browser-login-state.js';
+import {readJsonLimited} from './request-limits.js';
 import {createAccountGateway} from './browser-account-gateway.js';
 import {createBrowserAuth} from './browser-auth.js';
 import {BrowserJobLeases} from './browser-job-leases.js';
@@ -10,8 +12,28 @@ export class BrowserAccountStorage {
  async fetch(request){
   if(this.env.BROWSER_ACCOUNTS_ENABLED!=='true'||!/^[a-f0-9]{64}$/.test(this.env.BROWSER_SESSION_SECRET||''))return new Response(null,{status:404});
   if(new URL(request.url).origin!=='https://account.internal')return new Response(null,{status:404});
+  const path=new URL(request.url).pathname;
+  if(path==='/oauth/save'||path==='/oauth/consume'){
+   if(request.method!=='POST')return new Response(null,{status:405});
+   try{
+    const body=await readJsonLimited(request,4096);
+    const login=new BrowserLoginState(this.state.storage);
+    if(path==='/oauth/save'){
+     // A login-only object is isolated from account objects by its namespace key.
+     await this.state.storage.setAlarm(Date.now()+300000);
+     await login.save(body.attempt,body.binding);
+     return Response.json({ok:true});
+    }
+    return Response.json(await login.consume(body.state,body.binding,body.provider));
+   }catch{return new Response(null,{status:400});}
+  }
   const auth=createBrowserAuth({sessionSecret:this.env.BROWSER_SESSION_SECRET});
   return createAccountGateway({authenticate:auth.authenticate,resolveAccount:owner=>this.account(owner)})(request);
+ }
+ async alarm(){
+  // Only OAuth attempt records are expired here; account data is never deleted.
+  const entries=await this.state.storage.list({prefix:'login:'});
+  for(const [key,value] of entries)if(value.expiresAt<=Date.now())await this.state.storage.delete(key);
  }
  async account(owner){
   if(typeof owner!=='string'||! /^[A-Za-z0-9_-]{1,128}$/.test(owner))throw Error('Invalid owner');
