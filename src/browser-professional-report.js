@@ -14,7 +14,11 @@ const labels=Object.freeze({
  'meta-noindex':'Indexing intent review',
  'form-label-hints':'Form label hints',
  'main-landmark-count':'Main content landmark structure',
- 'browser-secure-context':'Browser secure context'
+ 'browser-secure-context':'Browser secure context',
+ 'duplicate-dom-ids':'Duplicate DOM identifiers',
+ 'image-load-candidates':'Potential image loading failures',
+ 'positive-tabindex':'Positive tabindex review',
+ 'same-document-fragments':'Unresolved same-document fragments'
 });
 export function buildCurrentTabReport({url,evidence,observedAt}){
  const target=validatePublicInspectionUrl(url).href;
