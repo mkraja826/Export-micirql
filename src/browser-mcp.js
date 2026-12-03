@@ -12,6 +12,10 @@ const tools=[
  {name:'get_job_status',description:'Read your account job status, not the locally stored report.',inputSchema:schema({id:idSchema},['id'])},
  {name:'cancel_job',description:'Cancel an existing account job using its current revision.',inputSchema:schema({id:idSchema,revision:{type:'integer',minimum:0}},['id','revision'])}
 ];
+const currentTabTools=[
+ {name:'request_current_tab_inspection',description:'Queue a request for the user to inspect an already-open matching public page and explicitly share structural measurements. Does not navigate or execute automatically.',inputSchema:schema({id:idSchema,url:{type:'string',maxLength:2048}},['id','url'])},
+ {name:'get_current_tab_report',description:'Retrieve only the explicitly shared partial structural report from this AI connection.',inputSchema:schema({id:idSchema},['id'])}
+];
 const response=(data,status=200,extra={})=>Response.json(data,{status,headers:{'Cache-Control':'no-store',...extra}});
 const rpc=(id,result)=>response({jsonrpc:'2.0',id,result});
 const error=(id,code,message,status=200)=>response({jsonrpc:'2.0',id,error:{code,message}},status);
@@ -56,7 +60,12 @@ export async function routeBrowserMcp(request,env){
  const id=msg.id;
  if(msg.method==='initialize')return rpc(id,{protocolVersion:'2025-03-26',capabilities:{tools:{listChanged:false}},serverInfo:{name:'micirql-browser',version:'0.1.0'}});
  if(msg.method==='ping')return rpc(id,{});
+ const currentTabEnabled=oauth&&env.BROWSER_CURRENT_TAB_ENABLED==='true';
  const permitted=tools.filter(t=>!oauth||t.name!=='cancel_job'||identity.scopes.includes('browser:cancel'));
+ if(currentTabEnabled&&identity.scopes.includes('browser:report')){
+  permitted.push(currentTabTools[1]);
+  if(identity.scopes.includes('browser:inspect'))permitted.push(currentTabTools[0]);
+ }
  if(msg.method==='tools/list')return rpc(id,{tools:permitted});
  if(msg.method!=='tools/call')return error(id,-32601,'Method not found');
  const name=msg.params?.name,args=msg.params?.arguments??{},tool=permitted.find(t=>t.name===name);
@@ -70,13 +79,18 @@ export async function routeBrowserMcp(request,env){
   if(!res.ok)throw Error('Account operation rejected');return res.json();
  }
  try{
-  if(name==='list_browser_capabilities')return rpc(id,content({executionEnabled:false,reportAccessEnabled:false,capabilities:TOOL_IDS.map(tool=>({tool,status:'planning_only'}))}));
+  if(name==='list_browser_capabilities')return rpc(id,content({executionEnabled:false,reportAccessEnabled:currentTabEnabled&&identity.scopes.includes('browser:report'),currentTabRequestsEnabled:currentTabEnabled&&identity.scopes.includes('browser:inspect')&&identity.scopes.includes('browser:report'),capabilities:TOOL_IDS.map(tool=>({tool,status:'planning_only'}))}));
   if(name==='plan_browser_inspection')return rpc(id,content({request:validateBrowserJob(args),jobCreated:false,executionEnabled:false}));
   if(name==='get_browser_status'){
    const {devices}=await call('pair/list',{});
    return rpc(id,content({activeCredentials:devices.length,onlineStatus:'not_verified',executionEnabled:false}));
   }
   if(typeof args.id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(args.id))throw Error('Invalid job ID');
+  if(name==='request_current_tab_inspection'){
+   if(typeof args.url!=='string'||args.url.length>2048)throw Error('Invalid target');
+   return rpc(id,content({...await call('current-tab/create',{id:args.id,url:args.url}),requiresUserApproval:true,automaticNavigation:false}));
+  }
+  if(name==='get_current_tab_report')return rpc(id,content(await call('current-tab/report',{id:args.id})));
   if(name==='get_job_status'){const {job}=await call('job/get',{id:args.id});return rpc(id,content({job:publicJob(job,identity.owner)}));}
   if(name==='cancel_job'){
    if(!Number.isSafeInteger(args.revision)||args.revision<0)throw Error('Invalid revision');
