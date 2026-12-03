@@ -13,9 +13,9 @@ export class InfrastructureGuard{
   const key='guard-rate:'+bucket,window=Math.floor(now/60000),limit=this.limits[bucket];
   return this.storage.transaction(async tx=>{
    const prior=await tx.get(key);
+   if(prior!==undefined&&(!prior||!Number.isSafeInteger(prior.window)||prior.window<0||!Number.isSafeInteger(prior.count)||prior.count<1))throw Error('Invalid rate record');
    if(prior&&prior.window>window)throw Error('Clock regression');
    const count=prior?.window===window?prior.count:0;
-   if(!Number.isSafeInteger(count)||count<0)throw Error('Invalid rate record');
    if(count>=limit)throw new InfrastructureLimitError(Math.max(1,Math.ceil(((window+1)*60000-now)/1000)));
    await tx.put(key,{window,count:count+1});return {allowed:true};
   });
@@ -26,15 +26,23 @@ export class InfrastructureGuard{
   if(!validOwner(owner))throw Error('Invalid account');
   return this.storage.transaction(async tx=>{
    const key='known-owner:'+owner;
-   if(await tx.get(key)===true)return {known:true};
-   const count=await tx.get('known-owner-count')??0;
-   if(!Number.isSafeInteger(count)||count<0||count>=this.maxAccounts)throw Error('Account capacity reached');
+   const enrolled=await tx.get(key),storedCount=await tx.get('known-owner-count');
+   const count=storedCount===undefined?0:storedCount;
+   if(!Number.isSafeInteger(count)||count<0||count>this.maxAccounts||enrolled!==undefined&&enrolled!==true||enrolled===true&&count===0)throw Error('Invalid enrollment record');
+   if(enrolled===true)return {known:true};
+   if(count>=this.maxAccounts)throw Error('Account capacity reached');
    await tx.put(key,true);await tx.put('known-owner-count',count+1);return {known:true};
   });
  }
  async known(owner){
   if(!validOwner(owner))return false;
-  return this.storage.transaction(async tx=>await tx.get('known-owner:'+owner)===true);
+  return this.storage.transaction(async tx=>{
+   const enrolled=await tx.get('known-owner:'+owner);
+   if(enrolled!==true)return false;
+   const count=await tx.get('known-owner-count');
+   if(!Number.isSafeInteger(count)||count<1||count>this.maxAccounts)throw Error('Invalid enrollment record');
+   return true;
+  });
  }
 }
 export async function registryCall(env,action,body={}){
