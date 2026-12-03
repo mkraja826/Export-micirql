@@ -112,3 +112,19 @@ test('hardened Google and GitHub login resumes local authorization and logout re
   assert.equal((await f.send('/device/issue','POST',{origin,cookie:session})).status,401);
  }
 });
+
+test('authenticated customer sees read-only usage panel and billing remains unavailable',async()=>{
+ const f=fixture();f.env.BROWSER_USAGE_ENABLED='true';
+ const auth=createBrowserAuth({sessionSecret:f.env.BROWSER_SESSION_SECRET}),owner='accountA';
+ const session=await auth.issueSession(owner),cookie='__Host-micirql-session='+session.token;
+ const res=await f.send('','GET',{cookie});assert.equal(res.status,200);
+ const html=await res.text();assert.match(html,/Accepted reports/);assert.match(html,/0 \/ 5/);assert.match(html,/Billing is not connected/);assert.match(html,/report-allowance/);assert.doesNotMatch(html,/<script/);
+ assert.equal(html.includes(session.token),false);assert.equal(res.headers.get('cache-control'),'no-store');
+ const anonymous=await (await f.send('')).text();assert.doesNotMatch(anonymous,/report-allowance/);
+ const disabled=await f.send('/checkout','POST',{origin,cookie});assert.equal(disabled.status,404);
+ // A failed usage lookup must not hide pairing, reports or sign-out.
+ const account=f.env.BROWSER_ACCOUNTS.get(owner),original=account.fetch.bind(account);
+ account.fetch=req=>new URL(req.url).pathname==='/api/browser/usage/get'?Promise.resolve(new Response(null,{status:503})):original(req);
+ const degraded=await f.send('','GET',{cookie});assert.equal(degraded.status,200);
+ const fallback=await degraded.text();assert.match(fallback,/temporarily unavailable/);assert.match(fallback,/Paired devices/);assert.match(fallback,/Sign out/);
+});
