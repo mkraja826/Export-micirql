@@ -22,7 +22,7 @@ jobs:
           node-version: '22'
       - name: Install Chromium and PDF test dependencies
         run: |
-          npm install --no-package-lock --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
           sudo apt-get install -y -qq poppler-utils
       - name: Inspect real public demo pages with the actual Chrome extension
