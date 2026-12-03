@@ -1,3 +1,4 @@
+import {validBrowserResource} from './browser-environment.js';
 // Internal OAuth grant primitives, not a public authorization server.
 // The caller must authenticate the account and obtain explicit consent first.
 export const MCP_RESOURCE='https://tools.micirql.com/mcp/browser';
@@ -14,9 +15,9 @@ function redirectValid(raw){
  try{const u=new URL(raw);return typeof raw==='string'&&raw.length<=2048&&u.protocol==='https:'&&!u.username&&!u.password&&!u.hash&&u.href===raw;}catch{return false;}
 }
 export class BrowserMcpGrants{
- constructor(storage,owner,{clients}={}){
-  if(!id(owner)||!(clients instanceof Map))throw Error('Invalid grant configuration');
-  this.storage=storage;this.owner=owner;this.clients=new Map();
+ constructor(storage,owner,{clients,resource=MCP_RESOURCE}={}){
+  if(!id(owner)||!(clients instanceof Map)||!validBrowserResource(resource))throw Error('Invalid grant configuration');
+  this.storage=storage;this.owner=owner;this.resource=resource;this.clients=new Map();
   for(const [clientId,redirects] of clients){
    if(!id(clientId)||!Array.isArray(redirects)||!redirects.length||redirects.some(u=>!redirectValid(u)))throw Error('Invalid registered client');
    this.clients.set(clientId,new Set(redirects));
@@ -25,7 +26,7 @@ export class BrowserMcpGrants{
  registered(clientId,redirectUri){return this.clients.get(clientId)?.has(redirectUri)===true;}
  prefix(type){return 'mcp:'+this.owner+':'+type+':';}
  async issue({clientId,redirectUri,resource,scopes,codeChallenge},now){
-  if(!this.registered(clientId,redirectUri)||resource!==MCP_RESOURCE||!validTime(now)||
+  if(!this.registered(clientId,redirectUri)||resource!==this.resource||!validTime(now)||
    !Array.isArray(scopes)||!scopes.length||new Set(scopes).size!==scopes.length||scopes.some(s=>!MCP_SCOPES.includes(s))||
    !scopes.includes('browser:read')||typeof codeChallenge!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(codeChallenge))throw Error('Invalid grant');
   const code=random(),key=this.prefix('code')+await digest(code),expiresAt=now+120000;
@@ -40,7 +41,7 @@ export class BrowserMcpGrants{
  async redeem({code,clientId,redirectUri,resource,verifier},now){
   const parts=typeof code==='string'?code.split('.'):[];
   if(parts.length!==3||parts[0]!=='c1'||parts[1]!==this.owner||!token(parts[2])||
-   !this.registered(clientId,redirectUri)||resource!==MCP_RESOURCE||!validTime(now)||typeof verifier!=='string'||!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier))throw Error('Invalid grant exchange');
+   !this.registered(clientId,redirectUri)||resource!==this.resource||!validTime(now)||typeof verifier!=='string'||!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier))throw Error('Invalid grant exchange');
   const key=this.prefix('code')+await digest(parts[2]),proof=await challenge(verifier),raw=random(),accessKey=this.prefix('access')+await digest(raw),connection=random().slice(0,32),refresh=random(),refreshHash=await digest(refresh);
   return this.storage.transaction(async tx=>{
    const grant=await tx.get(key);
@@ -56,7 +57,7 @@ export class BrowserMcpGrants{
  async refresh({refreshToken,clientId,resource},now){
   const parts=typeof refreshToken==='string'?refreshToken.split('.'):[];
   if(parts.length!==4||parts[0]!=='r1'||parts[1]!==this.owner||!connectionId(parts[2])||!token(parts[3])||
-   !this.clients.has(clientId)||resource!==MCP_RESOURCE||!validTime(now))throw Error('Invalid refresh');
+   !this.clients.has(clientId)||resource!==this.resource||!validTime(now))throw Error('Invalid refresh');
   const proof=await digest(parts[3]),raw=random(),fresh=random(),freshHash=await digest(fresh),accessKey=this.prefix('access')+await digest(raw);
   const result=await this.storage.transaction(async tx=>{
    const entries=await tx.list({prefix:this.prefix('access'),limit:20});
@@ -78,7 +79,7 @@ export class BrowserMcpGrants{
  async recipient(tx,connection,now){
   if(!connectionId(connection)||!validTime(now))return null;
   const entries=await tx.list({prefix:this.prefix('access'),limit:20});
-  for(const g of entries.values())if(g.connectionId===connection&&g.refreshExpiresAt>now&&this.clients.has(g.clientId)&&g.scopes.includes('browser:inspect')&&g.scopes.includes('browser:report'))return {clientId:g.clientId,connectionId:connection};
+  for(const g of entries.values())if(g.connectionId===connection&&g.resource===this.resource&&g.refreshExpiresAt>now&&this.clients.has(g.clientId)&&g.scopes.includes('browser:inspect')&&g.scopes.includes('browser:report'))return {clientId:g.clientId,connectionId:connection};
   return null;
  }
  async list(now){
@@ -102,7 +103,7 @@ export class BrowserMcpGrants{
  }
  async verify(accessToken,resource,now){
   const parts=typeof accessToken==='string'?accessToken.split('.'):[];
-  if(parts.length!==3||parts[0]!=='m1'||parts[1]!==this.owner||!token(parts[2])||resource!==MCP_RESOURCE||!validTime(now))return null;
+  if(parts.length!==3||parts[0]!=='m1'||parts[1]!==this.owner||!token(parts[2])||resource!==this.resource||!validTime(now))return null;
   const key=this.prefix('access')+await digest(parts[2]);
   return this.storage.transaction(async tx=>{
    const grant=await tx.get(key);
