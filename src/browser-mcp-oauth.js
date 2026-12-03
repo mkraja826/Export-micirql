@@ -1,3 +1,4 @@
+import {browserOrigin,browserResource} from './browser-environment.js';
 import {requireBetaOwner} from './browser-beta-admission.js';
 import {authenticateBrowserRequest,securityEnabled,sessionCall,sealContinuation} from './browser-session-security.js';
 import {requireKnownOwner,publicGuard} from './browser-infrastructure-guard.js';
@@ -6,7 +7,6 @@ import {readJsonLimited} from './request-limits.js';
 import {createBrowserAuth} from './browser-auth.js';
 import {readLoginCookie} from './browser-login-router.js';
 import {MCP_RESOURCE,MCP_SCOPES} from './browser-mcp-grants.js';
-const origin=new URL(MCP_RESOURCE).origin;
 const base='/oauth/micirql';
 export const MCP_METADATA_PATH='/.well-known/oauth-protected-resource/mcp/browser';
 export const MCP_AUTH_METADATA_PATH='/.well-known/oauth-authorization-server';
@@ -24,9 +24,9 @@ export function configuredMcpClients(env){
  }));
 }
 function one(params,key){const v=params.getAll(key);if(v.length!==1||!v[0])throw Error('Invalid parameter');return v[0];}
-function authorization(params,clients){
+function authorization(params,clients,expectedResource){
  const clientId=one(params,'client_id'),redirectUri=one(params,'redirect_uri'),resource=one(params,'resource'),state=one(params,'state'),codeChallenge=one(params,'code_challenge'),scopes=one(params,'scope').split(' ');
- if(!clients.get(clientId)?.includes(redirectUri)||resource!==MCP_RESOURCE||state.length>512||! /^[A-Za-z0-9_-]{43}$/.test(codeChallenge)||one(params,'response_type')!=='code'||one(params,'code_challenge_method')!=='S256'||!scopes.includes('browser:read')||new Set(scopes).size!==scopes.length||scopes.some(s=>!MCP_SCOPES.includes(s)))throw Error('Invalid authorization');
+ if(!clients.get(clientId)?.includes(redirectUri)||resource!==expectedResource||state.length>512||! /^[A-Za-z0-9_-]{43}$/.test(codeChallenge)||one(params,'response_type')!=='code'||one(params,'code_challenge_method')!=='S256'||!scopes.includes('browser:read')||new Set(scopes).size!==scopes.length||scopes.some(s=>!MCP_SCOPES.includes(s)))throw Error('Invalid authorization');
  return {clientId,redirectUri,resource,state,codeChallenge,scopes};
 }
 async function form(request){
@@ -46,7 +46,7 @@ async function account(env,owner,action,body,token){
  if(!res.ok)throw Error('Grant rejected');return res.json();
 }
 export async function routeMcpOAuth(request,env){
- const url=new URL(request.url);
+ const origin=browserOrigin(env),resource=browserResource(env),url=new URL(request.url);
  if(url.origin!==origin||env.BROWSER_ACCOUNTS_ENABLED!=='true'||env.BROWSER_MCP_ENABLED!=='true'||env.BROWSER_MCP_OAUTH_ENABLED!=='true')return json({error:'not_found'},404);
  const limited=await publicGuard(env,'oauth');if(limited)return limited;
  try{
@@ -62,12 +62,12 @@ export async function routeMcpOAuth(request,env){
    const res=await stub.fetch(new Request('https://account.internal/mcp-registration/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}));
    return json(await res.json(),res.status);
   }
-  if(request.method==='GET'&&!url.search&&url.pathname===MCP_METADATA_PATH)return json({resource:MCP_RESOURCE,authorization_servers:[origin],scopes_supported:MCP_SCOPES,bearer_methods_supported:['header']});
+  if(request.method==='GET'&&!url.search&&url.pathname===MCP_METADATA_PATH)return json({resource,authorization_servers:[origin],scopes_supported:MCP_SCOPES,bearer_methods_supported:['header']});
   if(request.method==='GET'&&!url.search&&url.pathname===MCP_AUTH_METADATA_PATH)return json({issuer:origin,authorization_response_iss_parameter_supported:true,authorization_endpoint:origin+base+'/authorize',token_endpoint:origin+base+'/token',...(dcr?{registration_endpoint:origin+base+'/register'}:{}),response_types_supported:['code'],grant_types_supported:['authorization_code','refresh_token'],token_endpoint_auth_methods_supported:['none'],code_challenge_methods_supported:['S256'],scopes_supported:MCP_SCOPES});
   if(url.pathname===base+'/authorize'){
    if(!['GET','POST'].includes(request.method))return json({error:'invalid_request'},405);
    if(request.method==='POST'&&(request.headers.get('origin')!==origin||url.search))return json({error:'invalid_request'},400);
-   const params=request.method==='GET'?url.searchParams:await form(request),grant=authorization(params,clients);
+   const params=request.method==='GET'?url.searchParams:await form(request),grant=authorization(params,clients,resource);
    const session=readLoginCookie(request,'__Host-micirql-session');
    const auth=createBrowserAuth({sessionSecret:env.BROWSER_SESSION_SECRET});
    const identity=session?await authenticateBrowserRequest(env,new Request(origin,{headers:{Authorization:'Bearer '+session}})):null;
