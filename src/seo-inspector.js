@@ -1,7 +1,9 @@
-import {metaNoindex} from './seo-robots-directives.js';
 // MiCirql SEO signals: deterministic source/DOM-based checks; not a search ranking prediction.
 export const SEO_SCORING_VERSION='micirql-seo-v3.6';
 const decode=s=>String(s||'').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').trim();
+export function metaNoindex(content){
+ return typeof content==='string'&&content.split(',').some(part=>/^(?:noindex|none)$/i.test(part.trim()));
+}
 function attribute(tag,name){
  const re=new RegExp('(?:^|\\s)'+name+'\\s*=\\s*(?:"([^"]*)"|\\x27([^\\x27]*)\\x27|([^\\s>]+))','i');
  const m=tag.match(re);return m?decode(m[1]??m[2]??m[3]):'';
