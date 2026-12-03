@@ -114,3 +114,11 @@ For JV Dental, the provided Semrush overview has no affected URL list, so this p
 ## Historical audit caution
 
 The earlier MiCirql JV Dental JSON audit was captured on 24 October 2026. It **must not** be compared directly with live November 2026 website evidence for a quantitative accuracy claim; a fresh capture and near-simultaneous independent review are required. The Semrush report summary remains discovery context, not URL-level ground truth.
+
+## Build 70 — robots directive regression benchmark
+
+The static SEO inspector now checks all non-inert source robots and Googlebot meta tags (including body placement), recognizes the exact comma-delimited noindex and none directives, and avoids treating max-image-preview:none as a page exclusion. Quick-audit HTTP detection distinguishes simple generic and Googlebot directives from directives explicitly targeting other crawlers. Combined headers with ambiguous scope can produce null (unverified), with a review recommendation rather than a confirmed indexing finding. This is a deliberately narrow parser: it is not a full implementation of Google's interpretation of malformed HTML, whitespace-only directive lists, combined HTTP headers, time-dependent directives or crawler behavior. The existing legacy HTTP-evidence path is not changed by this quick-audit header fix. Scoring weights are unchanged; historical comparisons can still differ because finding detection changed.
+
+The new regression file contains 13 HTML cases and 13 HTTP cases, with expected positive, negative and unverified outcomes. Tests exercise the actual inspector and restricted quick-audit executor using synthetic HTML and response headers. These are authored fixtures, not independent ground truth. No real website accuracy percentage, indexing status or ranking prediction is established. The independent five-site/100-label benchmark, actual browser acceptance and human adjudication remain required.
+
+Reference: https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag
