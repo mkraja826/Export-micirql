@@ -60,6 +60,15 @@ export class BrowserAccountStorage {
      if(!identity?.scopes.includes('browser:read'))return new Response(null,{status:401});
      if(path==='/mcp-grant/verify')return Response.json(identity);
      const account=await this.account(owner),args=body.args||{};
+     if(this.env.BROWSER_CURRENT_TAB_ENABLED==='true'&&body.action==='current-tab/create'&&identity.scopes.includes('browser:inspect')&&identity.scopes.includes('browser:report')){
+      const job=await account.jobs.createCurrentTab({owner,id:args.id,url:args.url,connectionId:identity.connectionId,now});
+      return Response.json({id:job.id,state:job.state,revision:job.revision,expiresAt:job.expiresAt});
+     }
+     if(this.env.BROWSER_CURRENT_TAB_ENABLED==='true'&&body.action==='current-tab/report'&&identity.scopes.includes('browser:report')){
+      const job=await account.jobs.get(owner,args.id);
+      if(job?.mode!=='current-tab-summary'||job.connectionId!==identity.connectionId)return Response.json({report:null});
+      return Response.json({report:job.state==='completed'?{url:job.request.url,state:'partial',evidence:job.summary}:null,jobState:job.state});
+     }
      if(body.action==='pair/list')return Response.json({devices:await account.pairing.list(now)});
      if(body.action==='job/get')return Response.json({job:await account.jobs.get(owner,args.id)??null});
      if(body.action==='job/cancel'&&identity.scopes.includes('browser:cancel'))return Response.json(await account.jobs.update(owner,args.id,{action:'cancel',revision:args.revision,now}));
@@ -69,7 +78,7 @@ export class BrowserAccountStorage {
    return new Response(null,{status:404});
   }
   const auth=createBrowserAuth({sessionSecret:this.env.BROWSER_SESSION_SECRET});
-  return createAccountGateway({authenticate:auth.authenticate,resolveAccount:owner=>this.account(owner)})(request);
+  return createAccountGateway({authenticate:auth.authenticate,resolveAccount:owner=>this.account(owner),currentTabEnabled:this.env.BROWSER_CURRENT_TAB_ENABLED==='true'})(request);
  }
  async alarm(){
   // Only OAuth attempt records are expired here; account data is never deleted.
