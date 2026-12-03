@@ -30,8 +30,24 @@ export async function routeBrowserMcp(request,env){
  if(request.method!=='POST')return new Response(null,{status:405,headers:{Allow:'POST','Cache-Control':'no-store'}});
  if(!env.BROWSER_ACCOUNTS||!/^[a-f0-9]{64}$/.test(env.BROWSER_SESSION_SECRET||''))return response({error:'ACCOUNT_SERVICE_UNAVAILABLE'},503);
  const auth=createBrowserAuth({sessionSecret:env.BROWSER_SESSION_SECRET});
- const identity=await auth.authenticate(request);
- if(identity?.kind!=='session')return response({error:'UNAUTHORIZED'},401,{'WWW-Authenticate':'Bearer realm="MiCirql Browser MCP"'});
+ let identity,accessToken,stub;
+ const oauth=env.BROWSER_MCP_OAUTH_ENABLED==='true';
+ const unauthorized=()=>response({error:'UNAUTHORIZED'},401,{'WWW-Authenticate':oauth?'Bearer resource_metadata="https://tools.micirql.com/.well-known/oauth-protected-resource/mcp/browser", scope="browser:read"':'Bearer realm="MiCirql Browser MCP"'});
+ if(oauth){
+  const match=/^Bearer (m1\.([A-Za-z0-9_-]{1,128})\.[a-f0-9]{64})$/.exec(request.headers.get('authorization')||'');
+  if(!match)return unauthorized();
+  accessToken=match[1];const owner=match[2];
+  try{
+   stub=env.BROWSER_ACCOUNTS.get(env.BROWSER_ACCOUNTS.idFromName(owner));
+   const res=await stub.fetch(new Request('https://account.internal/mcp-grant/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({owner,accessToken})}));
+   if(!res.ok)return unauthorized();
+   identity=await res.json();
+   if(identity?.kind!=='mcp'||identity.owner!==owner||!identity.scopes.includes('browser:read'))return unauthorized();
+  }catch{return unauthorized();}
+ }else{
+  identity=await auth.authenticate(request);
+  if(identity?.kind!=='session')return unauthorized();
+ }
  if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')return response({error:'INVALID_CONTENT_TYPE'},415);
  let msg;
  try{msg=await readJsonLimited(request,16384);}catch(e){return error(null,-32700,'Invalid or oversized request',e instanceof PayloadTooLargeError?413:400);}
@@ -40,11 +56,16 @@ export async function routeBrowserMcp(request,env){
  const id=msg.id;
  if(msg.method==='initialize')return rpc(id,{protocolVersion:'2025-03-26',capabilities:{tools:{listChanged:false}},serverInfo:{name:'micirql-browser',version:'0.1.0'}});
  if(msg.method==='ping')return rpc(id,{});
- if(msg.method==='tools/list')return rpc(id,{tools});
+ const permitted=tools.filter(t=>!oauth||t.name!=='cancel_job'||identity.scopes.includes('browser:cancel'));
+ if(msg.method==='tools/list')return rpc(id,{tools:permitted});
  if(msg.method!=='tools/call')return error(id,-32601,'Method not found');
- const name=msg.params?.name,args=msg.params?.arguments??{},tool=tools.find(t=>t.name===name);
+ const name=msg.params?.name,args=msg.params?.arguments??{},tool=permitted.find(t=>t.name===name);
  if(!tool||!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).some(k=>!Object.hasOwn(tool.inputSchema.properties,k))||tool.inputSchema.required.some(k=>!Object.hasOwn(args,k)))return error(id,-32602,'Invalid tool or arguments');
  async function call(path,body){
+  if(oauth){
+   const result=await stub.fetch(new Request('https://account.internal/mcp-grant/call',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({owner:identity.owner,accessToken,action:path,args:body})}));
+   if(!result.ok)throw Error('Account operation rejected');return result.json();
+  }
   const res=await routeBrowserAccount(new Request(origin+'/api/browser/'+path,{method:'POST',headers:{Authorization:request.headers.get('Authorization'),'Content-Type':'application/json'},body:JSON.stringify(body)}),env);
   if(!res.ok)throw Error('Account operation rejected');return res.json();
  }
