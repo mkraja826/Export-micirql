@@ -85,10 +85,12 @@ export async function routeMcpOAuth(request,env){
    const decision=one(params,'decision'),destination=new URL(grant.redirectUri);
    destination.searchParams.set('state',grant.state);destination.searchParams.set('iss',origin);
    if(!['allow','deny'].includes(decision))throw Error('Invalid consent');
-   if(securityEnabled(env)&&!(await sessionCall(env,identity.owner,session,'consent/consume',{grant,challenge:one(params,'consent_challenge')})).consumed)throw Error('Consent unavailable');
-   if(decision==='deny')destination.searchParams.set('error','access_denied');
-   else if(decision==='allow'){
-    const {code}=await account(env,identity.owner,'issue',{grant},session);destination.searchParams.set('code',code);
+   const hardened=securityEnabled(env),challenge=hardened?one(params,'consent_challenge'):undefined;
+   if(decision==='deny'){
+    if(hardened&&!(await sessionCall(env,identity.owner,session,'consent/consume',{grant,challenge})).consumed)throw Error('Consent unavailable');
+    destination.searchParams.set('error','access_denied');
+   }else if(decision==='allow'){
+    const {code}=await account(env,identity.owner,'issue',{grant,...(hardened?{challenge}:{})},session);destination.searchParams.set('code',code);
    }else throw Error('Invalid consent');
    return new Response(null,{status:303,headers:{...safe,Location:destination.href}});
   }
