@@ -8,3 +8,23 @@ const progressBar=document.querySelector('#progress'),percent=document.querySele
 
 // A changed target URL invalidates the previously discovered page selection.
 document.querySelector('#url').addEventListener('input',()=>{if(document.querySelector('#url').value!==discoveredFor){foundPages=[];pageBox.replaceChildren()}});
+
+const approvalPanel=document.querySelector('#jobApproval'),approvalScope=document.querySelector('#approvalScope'),approvalStatus=document.querySelector('#approvalStatus');
+let displayedApproval=null;
+async function refreshApproval(){
+ try{
+  const response=await chrome.runtime.sendMessage({type:'COMMERCIAL_APPROVAL_INSPECT'});
+  displayedApproval=response?.approval||null;
+  approvalPanel.hidden=!displayedApproval;
+  if(displayedApproval){const s=displayedApproval.scope;approvalScope.textContent=['Tool: '+s.tool,'URL: '+s.url,'Maximum pages: '+s.maxPages,'Widths: '+s.widths.join(', ')].join('\n');}
+ }catch{displayedApproval=null;approvalPanel.hidden=true;}
+}
+async function decideApproval(allowed){
+ const id=displayedApproval?.id;if(!id)return;
+ displayedApproval=null;approvalPanel.hidden=true;
+ try{const r=await chrome.runtime.sendMessage({type:'COMMERCIAL_APPROVAL_DECIDE',id,allowed});approvalStatus.textContent=r?.ok?'Decision recorded.':'Request expired or unavailable.';}catch{approvalStatus.textContent='Decision could not be delivered.';}
+ await refreshApproval();
+}
+document.querySelector('#approveJob').addEventListener('click',()=>decideApproval(true));
+document.querySelector('#denyJob').addEventListener('click',()=>decideApproval(false));
+refreshApproval();setInterval(refreshApproval,2000);
