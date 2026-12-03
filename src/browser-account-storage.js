@@ -1,3 +1,5 @@
+import {createControlledQuickAudit,CONTROLLED_FIXTURE_TARGET,QuickAuditBudget} from './browser-quick-audit-budget.js';
+import {quickFixtureEnabled,quickFixtureAllowed,reserveSharedQuickBudget,QUICK_BUDGET_OBJECT} from './browser-quick-fixture-gate.js';
 import {browserResource} from './browser-environment.js';
 import {betaAllows,requireBetaOwner} from './browser-beta-admission.js';
 import {SessionSecurity,securityEnabled} from './browser-session-security.js';
@@ -33,6 +35,14 @@ export class BrowserAccountStorage {
    if(identity?.kind==='session'&&securityEnabled(this.env)&&!await sessionSecurity.verify(req.headers.get('authorization').slice(7),Date.now()))return null;
    return identity;
   };
+  if(path==='/quick-fixture/reserve'){
+   if(!quickFixtureEnabled(this.env)||request.method!=='POST'||request.body!==null||new URL(request.url).search||String(this.state.id)!==String(this.env.BROWSER_ACCOUNTS.idFromName(QUICK_BUDGET_OBJECT)))return new Response(null,{status:404});
+   try{
+    if(await this.state.storage.get('account-owner')!==undefined)throw Error('Budget object mismatch');
+    await new QuickAuditBudget(this.state.storage).reserve(Date.now());
+    return new Response(null,{status:204});
+   }catch(e){return new Response(null,{status:e instanceof UsageLimitError?429:503});}
+  }
   if(path.startsWith('/session/')){
    if(!securityEnabled(this.env)||request.method!=='POST')return new Response(null,{status:404});
    try{
@@ -87,7 +97,8 @@ export class BrowserAccountStorage {
     const body=await readJsonLimited(request,8192),owner=body.owner,now=Date.now();
     if(typeof owner!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(owner))throw Error('Invalid owner');
     requireBetaOwner(this.env,owner);
-    const grants=new BrowserMcpGrants(this.state.storage,owner,{resource:browserResource(this.env),clients:new Map([...await loadRegisteredClients(this.env),...configuredMcpClients(this.env)])});
+    const clients=new Map([...await loadRegisteredClients(this.env),...configuredMcpClients(this.env)]);
+    const grants=new BrowserMcpGrants(this.state.storage,owner,{resource:browserResource(this.env),clients});
     if(['/mcp-grant/issue','/mcp-grant/list','/mcp-grant/revoke'].includes(path)){
      const identity=await authenticate(request);
      if(identity?.kind!=='session'||identity.owner!==owner)return new Response(null,{status:401});
@@ -107,6 +118,11 @@ export class BrowserAccountStorage {
      if(path==='/mcp-grant/verify')return Response.json(identity);
      if(this.env.BROWSER_INFRASTRUCTURE_GUARD_ENABLED==='true'){await new InfrastructureGuard(this.state.storage).consume('authenticated',now);await this.scheduleMaintenance();}
      const account=await this.account(owner),args=body.args||{};
+     if(body.action==='quick-fixture/test'){
+      if(!quickFixtureAllowed(this.env,identity)||!args||Object.keys(args).length!==1||args.confirm!==true)return new Response(null,{status:403});
+      const service=createControlledQuickAudit({storage:this.state.storage,env:this.env,owner,clients,reserveBudget:()=>reserveSharedQuickBudget(this.env)});
+      return Response.json(await service.execute({accessToken:body.accessToken,url:CONTROLLED_FIXTURE_TARGET}));
+     }
      if(this.env.BROWSER_CURRENT_TAB_ENABLED==='true'&&body.action==='current-tab/create'&&identity.scopes.includes('browser:inspect')&&identity.scopes.includes('browser:report')){
       const job=await account.jobs.createCurrentTab({owner,id:args.id,url:args.url,connectionId:identity.connectionId,now});
       return Response.json({id:job.id,state:job.state,revision:job.revision,expiresAt:job.expiresAt});
