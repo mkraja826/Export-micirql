@@ -25,13 +25,7 @@ jobs:
           echo 'Starting bounded deployment test suite'
           timeout --signal=TERM --kill-after=30s 8m npm test
       - name: Package downloadable Chrome extension
-        run: |
-          mkdir -p public/extension
-          cd extension
-          zip -q -r ../public/extension/micirql-tools-extension.zip manifest.json background.js bridge.js offscreen.html popup.html popup.js zip.js
-          cd ..
-          unzip -t public/extension/micirql-tools-extension.zip
-          node scripts/verify-extension-package.mjs public/extension/micirql-tools-extension.zip
+        run: node scripts/package-extension.mjs public/extension/micirql-tools-extension.zip
       - name: Validate Worker
         run: |
           node --check src/worker.js
