@@ -17,6 +17,9 @@ export function rateCurrentTab(input){
   {id:'viewport-metadata-presence',category:'responsive',weight:1,value:e.hasViewport?1:0},
   // Horizontal scrolling can be intentional. Track it in findings, not score.
  ];
+ if(e.technical)checks.push({id:'unique-dom-ids',category:'technical',weight:2,
+  value:e.technical.idScanComplete?(e.technical.duplicateIdElements===0?1:0):null,
+  unavailable:e.technical.idScanComplete?undefined:'not_verified'});
  const criteria=checks.map(({value,unavailable,...c})=>({...c,state:value===null?unavailable:'measured',achievement:value===null?null:round(value*100),earnedWeight:value===null?null:round(c.weight*value)}));
  const categories=Object.entries(CATEGORY_WEIGHTS).map(([id,weight])=>{
   const items=checks.filter(c=>c.category===id),measured=items.filter(c=>c.value!==null);
@@ -29,7 +32,7 @@ export function rateCurrentTab(input){
  const measuredWeight=checks.filter(c=>c.value!==null).reduce((sum,c)=>sum+c.weight,0);
  const earnedWeight=checks.filter(c=>c.value!==null).reduce((sum,c)=>sum+c.weight*c.value,0);
  const notApplicableWeight=categories.reduce((sum,c)=>sum+c.notApplicableWeight,0);
- return {methodology:RATING_VERSION,calibration:'provisional',scope:'single-document-single-viewport',
+ return {methodology:e.technical?'micirql-quality-v2':RATING_VERSION,calibration:'provisional',scope:'single-document-single-viewport',
   evidenceCoveragePercent:measuredWeight,measuredCriteriaScore:measuredWeight?round(earnedWeight/measuredWeight*100):null,
   measuredWeight,notApplicableWeight,unverifiedWeight:100-measuredWeight-notApplicableWeight,
   overallScore:null,grade:null,confidence:'insufficient_for_website_rating',
