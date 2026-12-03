@@ -90,3 +90,58 @@ pairForget.addEventListener('click',()=>pairingAction(async()=>{
  await chrome.storage.session.remove(credentialKey);
  pairStatus.textContent='Local credential cleared. Revoke the device in your account dashboard to invalidate server access.';
 }));
+
+const jobSelect=document.querySelector('#currentTabJobSelect'),jobReview=document.querySelector('#reviewCurrentTabJob'),jobRun=document.querySelector('#runCurrentTabJob'),jobShare=document.querySelector('#shareCurrentTabJob'),jobLoad=document.querySelector('#loadCurrentTabJobs'),jobStatus=document.querySelector('#currentTabJobStatus'),jobEvidence=document.querySelector('#currentTabJobEvidence');
+let pendingTabJobs=[],tabJobInspector,tabJobApproval,tabJobReport,tabJobCredential,selectedTabJob,tabJobBusy=false;
+function clearTabJob(){
+ tabJobInspector?.cancel();tabJobApproval=null;tabJobReport=null;selectedTabJob=null;tabJobCredential=null;
+ jobRun.hidden=jobShare.hidden=true;jobEvidence.textContent='';
+}
+async function tabJobAction(fn){
+ if(tabJobBusy)return;tabJobBusy=true;jobLoad.disabled=jobSelect.disabled=jobReview.disabled=jobRun.disabled=jobShare.disabled=true;
+ try{await fn();}catch(error){clearTabJob();jobStatus.textContent=error.message||'Inspection request unavailable';}
+ finally{tabJobBusy=false;jobLoad.disabled=jobSelect.disabled=jobRun.disabled=jobShare.disabled=false;jobReview.disabled=!pendingTabJobs.length;}
+}
+async function getTabJobCredential(){
+ const c=(await chrome.storage.session.get(credentialKey))[credentialKey];
+ if(!c||c.expiresAt<=Date.now())throw Error('Pair your browser first.');
+ return c;
+}
+const deviceHeaders=c=>({Authorization:'Bearer '+c.token,'X-Micirql-Account':c.owner,'X-Micirql-Device':c.deviceId});
+jobLoad.addEventListener('click',()=>tabJobAction(async()=>{
+ clearTabJob();pendingTabJobs=[];jobSelect.replaceChildren();
+ const c=await getTabJobCredential(),result=await pairRequest('current-tab/pending',{},deviceHeaders(c));
+ if(!Array.isArray(result.jobs)||result.jobs.length>100)throw Error('Invalid request list');
+ pendingTabJobs=result.jobs;
+ for(let i=0;i<pendingTabJobs.length;i++){
+  const j=pendingTabJobs[i],option=document.createElement('option');option.value=String(i);option.textContent=j.url+' — '+j.id;jobSelect.append(option);
+ }
+ jobStatus.textContent=pendingTabJobs.length?'Select a request and open its matching public page yourself.':'No pending requests.';
+}));
+jobSelect.addEventListener('change',clearTabJob);
+jobReview.addEventListener('click',()=>tabJobAction(async()=>{
+ clearTabJob();const job=pendingTabJobs[Number(jobSelect.value)];
+ if(!job||job.expiresAt<=Date.now())throw Error('Request expired.');
+ const c=await getTabJobCredential();
+ const {createOpenTabInspector}=await import('./local-job-executor.js');
+ tabJobInspector=createOpenTabInspector();const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+ const scope=await tabJobInspector.prepare(tab?.id);
+ if(scope.url!==job.url)throw Error('Current tab does not match requested URL.');
+ selectedTabJob=job;tabJobCredential=c;tabJobApproval=scope;
+ jobStatus.textContent='Review: '+scope.url+' — collect structural counts only. No sharing yet.';jobRun.hidden=false;
+}));
+jobRun.addEventListener('click',()=>tabJobAction(async()=>{
+ if(!tabJobApproval||!selectedTabJob||selectedTabJob.expiresAt<=Date.now())throw Error('Review the request again.');
+ jobRun.hidden=true;
+ tabJobReport=await tabJobInspector.inspect(tabJobApproval);tabJobApproval=null;
+ jobEvidence.textContent=JSON.stringify(tabJobReport.evidence,null,2);
+ jobStatus.textContent='Review the exact measurements above before sharing them. No data uploaded yet.';jobShare.hidden=false;
+}));
+jobShare.addEventListener('click',()=>tabJobAction(async()=>{
+ if(!tabJobReport||!selectedTabJob||!tabJobCredential||selectedTabJob.expiresAt<=Date.now())throw Error('Request unavailable.');
+ const c=await getTabJobCredential();
+ if(c.owner!==tabJobCredential.owner||c.deviceId!==tabJobCredential.deviceId||c.token!==tabJobCredential.token)throw Error('Browser pairing changed.');
+ const result=await pairRequest('current-tab/complete',{id:selectedTabJob.id,revision:selectedTabJob.revision,url:tabJobReport.url,evidence:tabJobReport.evidence,shareApproved:true},deviceHeaders(c));
+ if(result.id!==selectedTabJob.id||result.state!=='completed')throw Error('Sharing not confirmed.');
+ clearTabJob();pendingTabJobs=[];jobSelect.replaceChildren();jobStatus.textContent='Measurements shared. The requesting AI connection can retrieve the partial report.';
+}));
