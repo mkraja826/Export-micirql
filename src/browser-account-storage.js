@@ -69,7 +69,9 @@ export class BrowserAccountStorage {
       const job=await account.jobs.get(owner,args.id);
       if(job?.mode!=='current-tab-summary'||job.connectionId!==identity.connectionId)return Response.json({report:null});
       if(job.state!=='completed')return Response.json({report:null,jobState:job.state});
-      const document=buildCurrentTabReport({url:job.request.url,evidence:job.summary,observedAt:job.updatedAt});
+      const source=await account.jobs.getCurrentTabReport(owner,args.id,now);
+      if(!source)return Response.json({report:null,jobState:job.state});
+      const document=buildCurrentTabReport(source);
       if(args.format==='markdown')return Response.json({format:'markdown',report:renderCurrentTabMarkdown(document),jobState:job.state});
       if(args.format!==undefined&&args.format!=='json')return new Response(null,{status:400});
       return Response.json({report:{url:job.request.url,state:'partial',evidence:job.summary,analysis:document.analysis,document},jobState:job.state});
