@@ -60,6 +60,28 @@ export class CheckoutBindings{
    return {state:'manual_review',retryAllowed:false};
   });
  }
+ // Recovery is operator-only and may only adopt a separately verified,
+ // existing sandbox subscription. Never clear a reservation on absence alone.
+ async recoveryIntent(owner,intentId,now){
+  if(!id(owner)||!/^[a-f0-9]{32}$/.test(intentId)||!time(now))throw Error('Invalid recovery request');
+  return this.storage.transaction(async tx=>{
+   const r=await tx.get('checkout:'+owner);
+   if(r?.owner!==owner||r.intentId!==intentId||r.mode!=='test'||!['creating','manual_review'].includes(r.state)||!time(r.creationStartedAt)||now<r.creationStartedAt+60000)throw Error('Recovery unavailable');
+   return r;
+  });
+ }
+ async recoverCreation(owner,intentId,{subscriptionId,priceId,createdAt},now){
+  if(!id(owner)||!/^[a-f0-9]{32}$/.test(intentId)||!providerId(subscriptionId,'sub_')||!providerId(priceId,'plan_')||!time(createdAt)||!time(now))throw Error('Invalid verified recovery');
+  return this.storage.transaction(async tx=>{
+   const key='checkout:'+owner,r=await tx.get(key),reverse='checkout-sub:'+subscriptionId;
+   if(r?.owner!==owner||r.intentId!==intentId||r.mode!=='test'||r.priceId!==priceId||!time(r.creationStartedAt)||now<r.creationStartedAt+60000||createdAt<r.creationStartedAt-1000||createdAt>now)throw Error('Recovery binding mismatch');
+   const prior=await tx.get(reverse);
+   if(r.state==='bound'&&r.subscriptionId===subscriptionId&&prior?.owner===owner&&prior.intentId===intentId)return r;
+   if(!['creating','manual_review'].includes(r.state)||prior)throw Error('Recovery unavailable');
+   const next={...r,state:'bound',subscriptionId,boundAt:now,recoveredAt:now};
+   await tx.put(key,next);await tx.put(reverse,{owner,intentId});return next;
+  });
+ }
  // Called only with the provider response to a server-created subscription.
  async bind(owner,intentId,{subscriptionId,priceId},now){
   if(!id(owner)||!/^[a-f0-9]{32}$/.test(intentId)||!providerId(subscriptionId,'sub_')||!providerId(priceId,'plan_')||!time(now))throw Error('Invalid subscription binding');
