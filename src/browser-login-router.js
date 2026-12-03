@@ -1,3 +1,4 @@
+import {registryCall,publicGuard} from './browser-infrastructure-guard.js';
 import {buildCurrentTabReport,renderCurrentTabMarkdown} from './browser-professional-report.js';
 import {renderCurrentTabHtml,renderCurrentTabCsv} from './browser-report-exports.js';
 import {createGoogleLogin} from './browser-google-login.js';
@@ -80,6 +81,7 @@ export async function routeBrowserLogin(request,env,{fetcher=fetch}={}){
  const url=new URL(request.url);
  if(url.origin!==origin||env.BROWSER_ACCOUNTS_ENABLED!=='true')return html('<h1>Account login unavailable</h1>',404);
  if(!env.BROWSER_ACCOUNTS||!/^[a-f0-9]{64}$/.test(env.BROWSER_SESSION_SECRET||''))return html('<h1>Account service unavailable</h1>',503);
+ const limited=await publicGuard(env,'login');if(limited)return limited;
  const auth=createBrowserAuth({sessionSecret:env.BROWSER_SESSION_SECRET});
  try{
   if(url.pathname===base+'/report'&&request.method==='GET'){
@@ -140,6 +142,7 @@ export async function routeBrowserLogin(request,env,{fetcher=fetch}={}){
    const attempt=await stateCall(env,state,'consume',{state,binding,provider:name});
    if(!attempt||attempt.provider!==name)throw Error('Login attempt unavailable');
    const identity=await login.exchange({code,attempt});
+   await registryCall(env,'register',{owner:identity.owner});
    const session=await auth.issueSession(identity.owner);
    return redirect(base,[cookie(bindingCookie,'',0),cookie(sessionCookie,session.token,900)]);
   }
