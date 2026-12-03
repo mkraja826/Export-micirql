@@ -12,7 +12,7 @@ jobs:
         with:
           node-version: '22'
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Verify ZIP runtime and installed dependency remediation
         run: node scripts/dependency-runtime-smoke.mjs
       - name: Check Node and Worker syntax
