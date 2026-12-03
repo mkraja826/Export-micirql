@@ -5,9 +5,9 @@ import {createJob,transitionJob} from './browser-job-lifecycle.js';
 // Storage adapter must provide serializable transaction(callback) with get/put/delete/list.
 // This module never trusts an owner supplied by an unauthenticated HTTP request.
 export class BrowserJobStore {
- constructor(storage,{maxJobs=100,retentionMs=86400000,usageEnabled=false,maintenanceEnabled=false}={}){
+ constructor(storage,{maxJobs=100,retentionMs=86400000,usageEnabled=false,maintenanceEnabled=false,resolveRecipient=null}={}){
   if(!Number.isInteger(maxJobs)||maxJobs<1||maxJobs>1000||!Number.isSafeInteger(retentionMs)||retentionMs<1000) throw Error('Invalid storage limits');
-  this.storage=storage;this.maintenanceEnabled=maintenanceEnabled;this.usage=usageEnabled?new BrowserUsage(storage):null;this.maxJobs=maxJobs;this.retentionMs=retentionMs;
+  this.storage=storage;this.resolveRecipient=resolveRecipient;this.maintenanceEnabled=maintenanceEnabled;this.usage=usageEnabled?new BrowserUsage(storage):null;this.maxJobs=maxJobs;this.retentionMs=retentionMs;
  }
  key(owner,id){
   if(![owner,id].every(v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v))) throw Error('Invalid identifier');
@@ -18,7 +18,7 @@ export class BrowserJobStore {
   return this.storage.transaction(async tx=>{
    const existing=await tx.get(key);
    if(existing){
-    if(JSON.stringify(existing.request)!==JSON.stringify(job.request)) throw Error('Idempotency conflict');
+    if(existing.mode==='current-tab-summary'||JSON.stringify(existing.request)!==JSON.stringify(job.request)) throw Error('Idempotency conflict');
     return existing;
    }
    const entries=await this.capacityEntries(tx,job.owner,input.now);
@@ -64,16 +64,24 @@ export class BrowserJobStore {
   const prefix=this.key(owner,'x').slice(0,-1);
   return this.storage.transaction(async tx=>{
    const entries=await tx.list({prefix,limit:this.maxJobs+1});
-   return [...entries.values()].filter(j=>j.mode==='current-tab-summary'&&j.state==='queued'&&j.expiresAt>now).map(j=>({id:j.id,url:j.request.url,revision:j.revision,expiresAt:j.expiresAt}));
+   const result=[];
+   for(const j of entries.values()){
+    if(j.owner!==owner||j.mode!=='current-tab-summary'||j.state!=='queued'||j.expiresAt<=now)continue;
+    const recipient=this.resolveRecipient?await this.resolveRecipient(tx,j.connectionId,now):null;
+    if(this.resolveRecipient&&!recipient)continue;
+    result.push({id:j.id,url:j.request.url,revision:j.revision,expiresAt:j.expiresAt,connectionId:j.connectionId,...(recipient?{clientId:recipient.clientId}:{})});
+   }
+   return result;
   });
  }
- async completeCurrentTab(owner,id,{revision,url,evidence,shareApproved},now){
+ async completeCurrentTab(owner,id,{revision,url,evidence,shareApproved,connectionId},now){
   if(shareApproved!==true)throw Error('Explicit evidence sharing approval required');
   const summary=validateCurrentTabEvidence(evidence),target=validatePublicInspectionUrl(url).href;
   const key=this.key(owner,id),resultRef=crypto.randomUUID();
   return this.storage.transaction(async tx=>{
    const job=await tx.get(key);
    if(!job||job.mode!=='current-tab-summary'||job.state!=='queued'||job.revision!==revision||job.request.url!==target||now>=job.expiresAt)throw Error('Request unavailable');
+   if(this.resolveRecipient&&(connectionId!==job.connectionId||!await this.resolveRecipient(tx,job.connectionId,now)))throw Error('Recipient unavailable');
    const started=transitionJob(job,{owner,revision,action:'start',now});
    const next=transitionJob(started,{owner,revision:started.revision,action:'complete',resultRef,now});
    next.summary=summary;
@@ -107,6 +115,18 @@ export class BrowserJobStore {
     sources.push({url:job.request.url,evidence:job.summary,observedAt:job.updatedAt});
    }
    return sources;
+  });
+ }
+ async getForConnection(owner,id,connectionId){
+  const job=await this.get(owner,id);
+  return job?.mode==='current-tab-summary'&&job.connectionId===connectionId?job:null;
+ }
+ async cancelForConnection(owner,id,connectionId,revision,now){
+  const key=this.key(owner,id);
+  return this.storage.transaction(async tx=>{
+   const job=await tx.get(key);
+   if(job?.mode!=='current-tab-summary'||job.connectionId!==connectionId||job.owner!==owner)throw Error('Job unavailable');
+   const next=transitionJob(job,{owner,revision,action:'cancel',now});await tx.put(key,next);return next;
   });
  }
  async get(owner,id){return this.storage.transaction(tx=>tx.get(this.key(owner,id)));}
