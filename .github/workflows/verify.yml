@@ -111,17 +111,8 @@ jobs:
           node --check extension/local-report-store.js
       - name: Validate extension release assets
         run: node scripts/validate-extension.mjs
-      - name: Build installable extension ZIP
-        run: |
-          mkdir -p dist
-          cd extension
-          zip -q ../dist/micirql-tools-extension.zip manifest.json background.js bridge.js popup.html popup.js offscreen.html zip.js job-approval.js inspection-adapters.js local-job-executor.js job-client.js local-report-store.js
-      - name: Verify generated ZIP archive
-        run: |
-          unzip -t dist/micirql-tools-extension.zip
-          test "$(unzip -Z -1 dist/micirql-tools-extension.zip | wc -l)" -eq 12
-          unzip -Z -1 dist/micirql-tools-extension.zip | grep -Fx 'manifest.json'
-          unzip -Z -1 dist/micirql-tools-extension.zip | grep -Fx 'background.js'
+      - name: Build and verify installable extension ZIP
+        run: node scripts/package-extension.mjs dist/micirql-tools-extension.zip
       - name: Upload verified extension package
         uses: actions/upload-artifact@v4
         with:
