@@ -41,14 +41,20 @@ export class SessionSecurity{
    return {challenge};
   });
  }
- async consumeConsent(token,grant,challenge,now){
-  if(!validToken(token)||typeof challenge!=='string'||!/^[a-f0-9]{64}$/.test(challenge)||!validTime(now))return false;
+ // Prepare the hashes outside the storage transaction. The returned callback
+ // must execute against the same transaction as the protected write.
+ async prepareConsentConsumption(token,grant,challenge,now){
+  if(!validToken(token)||typeof challenge!=='string'||!/^[a-f0-9]{64}$/.test(challenge)||!validTime(now))return async()=>false;
   const key='consent:'+await digest(challenge),sessionKey='session:'+await digest(token),grantHash=await digest(JSON.stringify(grant));
-  return this.storage.transaction(async tx=>{
+  return async tx=>{
    const r=await tx.get(key),session=await tx.get(sessionKey);
    if(!r||!session||session.expiresAt<=now||r.expiresAt<=now||r.sessionKey!==sessionKey||r.grantHash!==grantHash)return false;
    await tx.delete(key);return true;
-  });
+  };
+ }
+ async consumeConsent(token,grant,challenge,now){
+  const consume=await this.prepareConsentConsumption(token,grant,challenge,now);
+  return this.storage.transaction(consume);
  }
 }
 export async function sessionCall(env,owner,token,action,body={}){
