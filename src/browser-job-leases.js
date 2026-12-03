@@ -11,7 +11,7 @@ export class BrowserJobLeases {
   const key=this.key(id),fence=crypto.randomUUID();
   return this.storage.transaction(async tx=>{
    const job=await tx.get(key);
-   if(!job||job.owner!==this.owner||now>=job.expiresAt||now<job.updatedAt)throw Error('Unavailable job');
+   if(!job||job.mode==='current-tab-summary'||job.owner!==this.owner||now>=job.expiresAt||now<job.updatedAt)throw Error('Unavailable job');
    if(job.state==='running'&&(!job.lease||now<job.lease.until))throw Error('Already assigned');
    if(!['queued','running'].includes(job.state))throw Error('Unavailable job');
    const next=job.state==='queued'?transitionJob(job,{owner:this.owner,revision:job.revision,action:'start',now}):{...job,revision:job.revision+1,updatedAt:now,progress:0};
