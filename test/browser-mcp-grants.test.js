@@ -22,7 +22,7 @@ test('authorization codes are bound to account, registered client, redirect, res
  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
  const {access_token,scope}=results.find(r=>r.status==='fulfilled').value;
  assert.equal(scope,'browser:read');
- assert.deepEqual(await f.grants.verify(access_token,MCP_RESOURCE,1002),{kind:'mcp',owner:'accountA',clientId,scopes:['browser:read']});
+ const identity=await f.grants.verify(access_token,MCP_RESOURCE,1002);assert.match(identity.connectionId,/^[a-f0-9]{32}$/);assert.deepEqual({...identity,connectionId:undefined},{kind:'mcp',owner:'accountA',clientId,connectionId:undefined,scopes:['browser:read']});
  assert.equal(await f.other.verify(access_token,MCP_RESOURCE,1002),null);
  assert.equal(await f.grants.verify(access_token,'https://other.example/mcp',1002),null);
  assert.equal(await f.grants.verify(access_token,MCP_RESOURCE,3601001),null);
