@@ -1,3 +1,4 @@
+import {browserOrigin} from './browser-environment.js';
 import {betaAllows} from './browser-beta-admission.js';
 import {authenticateBrowserRequest,securityEnabled,sessionCall,openContinuation} from './browser-session-security.js';
 import {registryCall,publicGuard} from './browser-infrastructure-guard.js';
@@ -6,7 +7,7 @@ import {renderCurrentTabHtml,renderCurrentTabCsv} from './browser-report-exports
 import {createGoogleLogin} from './browser-google-login.js';
 import {createGithubLogin} from './browser-github-login.js';
 import {createBrowserAuth} from './browser-auth.js';
-const origin='https://tools.micirql.com',base='/api/browser/login';
+const base='/api/browser/login';
 const bindingCookie='__Host-micirql-login',sessionCookie='__Host-micirql-session';
 const valid=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{43}$/.test(v);
 const random=()=>btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
@@ -19,8 +20,9 @@ export function readLoginCookie(request,name){
 function html(body,status=200){return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MiCirql account</title><style>body{font:16px system-ui;background:#101827;color:#eef4ff;margin:0}main{max-width:420px;margin:10vh auto;padding:24px}button{display:block;width:100%;padding:14px;margin:12px 0;border:1px solid #63718a;border-radius:10px;background:#19263b;color:white;font:inherit;cursor:pointer}a{color:#a8c5ff}input{box-sizing:border-box;width:100%;padding:10px;margin:8px 0;background:#19263b;color:white;border:1px solid #63718a;border-radius:6px}code{overflow-wrap:anywhere}li{margin-bottom:16px}</style><main>'+body+'</main></html>',{status,headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});}
 function redirect(location,cookies=[]){const h=new Headers({...headers,Location:location});for(const c of cookies)h.append('Set-Cookie',c);return new Response(null,{status:303,headers:h});}
 function provider(env,name,fetcher){
+ const origin=browserOrigin(env);
  if(name==='google')return createGoogleLogin({clientId:env.GOOGLE_CLIENT_ID,clientSecret:env.GOOGLE_CLIENT_SECRET,redirectUri:origin+base+'/callback',fetcher});
- if(name==='github')return createGithubLogin({clientId:env.GITHUB_CLIENT_ID,clientSecret:env.GITHUB_CLIENT_SECRET,fetcher});
+ if(name==='github')return createGithubLogin({clientId:env.GITHUB_CLIENT_ID,clientSecret:env.GITHUB_CLIENT_SECRET,redirectUri:origin+base+'/github/callback',fetcher});
  throw Error('Unsupported provider');
 }
 async function stateCall(env,state,action,body){
@@ -80,7 +82,7 @@ async function dashboard(env,identity,token,invitation){
  return html('<h1>MiCirql account</h1><p>You are signed in.</p><h2>Paired devices ('+devices.length+'/5)</h2><ul>'+(rows||'<li>No active device credentials.</li>')+'</ul><form method="post" action="'+base+'/device/issue"><button>Generate pairing code</button></form>'+invite+connections+reports+usage+'<form method="post" action="'+base+'/logout"><button>Sign out</button></form>');
 }
 export async function routeBrowserLogin(request,env,{fetcher=fetch}={}){
- const url=new URL(request.url);
+ const origin=browserOrigin(env),url=new URL(request.url);
  if(url.origin!==origin||env.BROWSER_ACCOUNTS_ENABLED!=='true')return html('<h1>Account login unavailable</h1>',404);
  if(!env.BROWSER_ACCOUNTS||!/^[a-f0-9]{64}$/.test(env.BROWSER_SESSION_SECRET||''))return html('<h1>Account service unavailable</h1>',503);
  const limited=await publicGuard(env,'login');if(limited)return limited;
