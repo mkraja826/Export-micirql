@@ -1,3 +1,4 @@
+import {metaNoindex} from './seo-robots-directives.js';
 // MiCirql SEO signals: deterministic source/DOM-based checks; not a search ranking prediction.
 export const SEO_SCORING_VERSION='micirql-seo-v3.6';
 const decode=s=>String(s||'').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').trim();
@@ -98,8 +99,8 @@ export function inspectSeoHtml(html,url,options={}){
  else{try{if(!['http:','https:'].includes(new URL(canonical,url).protocol))add('canonical_invalid','medium','Canonical URL is invalid.',7,'indexability')}catch{add('canonical_invalid','medium','Canonical URL is invalid.',7,'indexability')}}
  if(!lang)add('missing_language','info','Declare the document language for accessibility and browser behavior. Google Search detects language from page content rather than the HTML lang attribute.',0,'technical');
  if(!viewport)add('missing_viewport','medium','Add a mobile viewport meta tag.',8,'technical');
- const googlebotRobots=findMeta('name','googlebot');
- if(/\bnoindex\b/i.test(robots)||/\bnoindex\b/i.test(googlebotRobots))add('noindex','high','This page requests noindex for search crawlers; confirm it should be excluded from search.',25,'indexability');
+ const robotsTags=[...inspectableHtml.matchAll(/<meta\b[^>]*>/gi)].map(m=>m[0]);
+ if(robotsTags.some(tag=>['robots','googlebot'].includes(attribute(tag,'name').toLowerCase())&&metaNoindex(attribute(tag,'content'))))add('noindex','high','This page requests noindex for search crawlers; confirm it should be excluded from search.',25,'indexability');
  if(!ogTitle)add('missing_og_title','info','Consider an Open Graph title for social sharing and as an optional Google title-link source.',0,'social');
  if(!ogDescription)add('missing_og_description','info','Consider an Open Graph description for social sharing.',0,'social');
  if(!ogImage)add('missing_og_image','info','Consider an Open Graph image for social sharing.',0,'social');
