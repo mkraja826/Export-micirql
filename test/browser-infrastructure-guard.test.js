@@ -47,3 +47,23 @@ test('expired records release capacity without removing recent jobs or touching 
  assert.equal((await storage.get('usage:a')).completed,1);
  assert.equal((await jobs.maintain('a',5000)).remaining,0);
 });
+
+test('persisted malformed rate and enrollment counters fail closed even on rollover',async()=>{
+ for(const bad of [null,{window:-1,count:1},{window:'1',count:1},{window:1,count:0},{window:1,count:NaN},{window:1,count:1.5}]){
+  const storage=memory(),g=new InfrastructureGuard(storage);
+  await storage.transaction(tx=>tx.put('guard-rate:mcp',bad));
+  await assert.rejects(g.consume('mcp',120000),/Invalid rate record/);
+  assert.deepEqual(await storage.get('guard-rate:mcp'),bad);
+ }
+ for(const count of [null,-1,NaN,1.5,10001]){
+  const storage=memory(),g=new InfrastructureGuard(storage);
+  await storage.transaction(async tx=>{await tx.put('known-owner-count',count);await tx.put('known-owner:a',true);});
+  await assert.rejects(g.register('b'),/Invalid enrollment/);
+  await assert.rejects(g.known('a'),/Invalid enrollment/);
+  assert.equal(await storage.get('known-owner:b'),undefined);
+ }
+ const storage=memory(),g=new InfrastructureGuard(storage);
+ await storage.transaction(tx=>tx.put('known-owner:a',true));
+ await assert.rejects(g.register('a'),/Invalid enrollment/);
+ await assert.rejects(g.known('a'),/Invalid enrollment/);
+});
