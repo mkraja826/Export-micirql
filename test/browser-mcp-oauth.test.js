@@ -101,6 +101,9 @@ test('hardened consent requires a registered session, exact challenge and one-ti
  assert.equal((await session('register')).status,200);
  const page=await f.oauth(authorization,{headers});assert.equal(page.status,200);
  const challenge=(await page.text()).match(/name="consent_challenge" value="([a-f0-9]{64})"/)?.[1];assert.ok(challenge);
+ const directGrant={clientId:'client',redirectUri,resource:MCP_RESOURCE,state:f.params.get('state'),codeChallenge:f.params.get('code_challenge'),scopes:['browser:read']};
+ const bypass=await stub.fetch(new Request('https://account.internal/mcp-grant/issue',{method:'POST',headers:{Authorization:'Bearer '+f.token,'Content-Type':'application/json'},body:JSON.stringify({owner:'accountA',grant:directGrant})}));
+ assert.equal(bypass.status,400);
  const approve=new URLSearchParams(f.params);approve.set('decision','allow');
  assert.equal((await f.form(base+'/authorize',approve,{origin,...headers})).status,400);
  approve.set('consent_challenge',challenge);
