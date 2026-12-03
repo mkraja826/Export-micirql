@@ -1,0 +1,10 @@
+import {mkdirSync,rmSync,readFileSync} from 'node:fs';
+import {dirname,resolve} from 'node:path';
+import {execFileSync} from 'node:child_process';
+const archive=resolve(process.argv[2]||'dist/micirql-tools-extension.zip');
+const files=['manifest.json','background.js','bridge.js','popup.html','popup.js','offscreen.html','zip.js','job-approval.js','inspection-adapters.js','local-job-executor.js','job-client.js','local-report-store.js'];
+for(const file of files)readFileSync(resolve('extension',file));
+mkdirSync(dirname(archive),{recursive:true});
+rmSync(archive,{force:true});
+execFileSync('zip',['-q',archive,...files],{cwd:resolve('extension'),stdio:'inherit'});
+execFileSync('node',['scripts/verify-extension-package.mjs',archive],{stdio:'inherit'});
