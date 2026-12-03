@@ -1,3 +1,4 @@
+import {routeMcpOAuth,MCP_METADATA_PATH,MCP_AUTH_METADATA_PATH} from './browser-mcp-oauth.js';
 import {routeBrowserMcp} from './browser-mcp.js';
 import {routeBrowserLogin} from './browser-login-router.js';
 import {routeBrowserAccount} from './browser-account-router.js';
@@ -97,6 +98,7 @@ async function mcp(request,env){
 async function exportHandler(request,env){
   const incoming=new URL(request.url);
   const path=incoming.pathname;
+  if(path===MCP_METADATA_PATH||path===MCP_AUTH_METADATA_PATH||path.startsWith('/oauth/micirql/'))return routeMcpOAuth(request,env);
   // Legacy website URLs move permanently; keep API and MCP routes compatible.
   if(['GET','HEAD'].includes(request.method)&&incoming.hostname==='export.micirql.com'&&!path.startsWith('/api/')&&path!=='/mcp'&&path!=='/mcp/browser'){
     const destination=new URL(incoming);
