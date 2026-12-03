@@ -31,6 +31,33 @@ export class CheckoutBindings{
    await tx.put(key,intent);return intent;
   });
  }
+ // Retire only a separately verified terminal sandbox subscription. Keep
+ // its reverse index and archived record for historical adverse-event review.
+ // The next checkout must use a new intent and a new provider ID.
+ async retireCancelled(owner,{subscriptionId,intentId,priceId,endedAt},now){
+  if(!id(owner)||!providerId(subscriptionId,'sub_')||!/^[a-f0-9]{32}$/.test(intentId)||!providerId(priceId,'plan_')||!time(endedAt)||!time(now)||endedAt>now)throw Error('Invalid verified cancellation');
+  return this.storage.transaction(async tx=>{
+   const key='checkout:'+owner,record=await tx.get(key),reverse=await tx.get('checkout-sub:'+subscriptionId),archive='checkout-retired:'+subscriptionId;
+   if(record?.owner!==owner||record.state!=='bound'||record.mode!=='test'||record.subscriptionId!==subscriptionId||record.intentId!==intentId||record.priceId!==priceId||reverse?.owner!==owner||reverse.intentId!==intentId||now<record.boundAt||endedAt<record.createdAt||await tx.get(archive))throw Error('Cancellation binding mismatch');
+   const countKey='checkout-retired-count:'+owner,count=await tx.get(countKey)??0;
+   if(!Number.isSafeInteger(count)||count<0||count>=24)throw Error('Replacement capacity reached');
+   await tx.put(archive,{...record,state:'retired',endedAt,retiredAt:now});
+   await tx.put(countKey,count+1);
+   // Preserve the account registry slot while allowing a fresh checkout.
+   await tx.put(key,{owner,state:'retired',mode:'test',retiredAt:now});
+   return {retired:true,mode:'test',entitlementAuthorized:false};
+  });
+ }
+ async getRetired(subscriptionId){
+  if(!providerId(subscriptionId,'sub_'))throw Error('Invalid subscription');
+  return this.storage.transaction(async tx=>{
+   const record=await tx.get('checkout-retired:'+subscriptionId);
+   if(!record)return null;
+   const reverse=await tx.get('checkout-sub:'+subscriptionId);
+   if(record.state!=='retired'||record.mode!=='test'||record.subscriptionId!==subscriptionId||reverse?.owner!==record.owner||reverse.intentId!==record.intentId)throw Error('Retired registry mismatch');
+   return record;
+  });
+ }
  // Reserve exactly one provider creation attempt. An ambiguous external write
  // is never automatically retried, even after the original intent expires.
  async reserveCreation(owner,intentId,now){
@@ -102,6 +129,7 @@ export class CheckoutBindings{
   return this.storage.transaction(async tx=>{
    const reverse=await tx.get('checkout-sub:'+subscriptionId);
    if(!reverse)return null;
+   if(await tx.get('checkout-retired:'+subscriptionId))return null;
    const record=await tx.get('checkout:'+reverse.owner);
    if(record?.state!=='bound'||record.intentId!==reverse.intentId||record.subscriptionId!==subscriptionId)throw Error('Registry mismatch');
    return record;
