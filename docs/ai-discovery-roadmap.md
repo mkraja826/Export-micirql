@@ -61,3 +61,9 @@ Design transparent free-to-paid onboarding: quick audit -> useful partial findin
 5. Explicit submission and production approvals. Distribution approval and automatic selection are not guaranteed.
 
 The previous 56–73 roadmap stays intact; 59A and 71A are inserted gates rather than fixed dates or guaranteed build counts.
+
+## Build 60 — task-specific browser entry points
+
+Nine intent-specific tools are implemented behind the existing OAuth/current-tab feature gate and require both inspect and report scopes plus read. They reuse the existing scoped job creation path, target validation, quota/recipient controls and explicit local consent. They return a queue receipt, not a completed audit; requestedFocus is a response hint and does not alter or persist collection scope. The shared report tool retrieves the completed partial evidence only after local inspection and explicit sharing. All nine currently inspect the same single-document/single-viewport evidence set; older evidence can lack advanced or technical measurements.
+
+The original proposed check_broken_links is intentionally not advertised: inspect_link_fragments is the narrower available observation, not HTTP destination verification. Screenshot capture remains unavailable through the commercial intent surface. The SEO tool requires the extension; the extension-free quick audit remains pending. No public network fetching or new feature flags were added. The regression tests cover the OAuth route, both required scopes, disabled flags, invalid URLs, strict arguments and the approved SEO workflow. Real ChatGPT/Claude selection, directory distribution and completion rates remain unverified.
