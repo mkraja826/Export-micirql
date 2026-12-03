@@ -10,7 +10,7 @@ const request={version:1,execution:'browser-local',tool:'seo',url:'https://examp
 function setup({scope=request,allowed=true}={}){
  let revision=0,reads=0,saved=[];
  const events=[];
- const client=createJobClient({origin:'https://tools.micirql.com',deviceId:'device',token:'test-token',fetcher:async(url,options)=>{
+ const client=createJobClient({origin:'https://tools.micirql.com',owner:'account',deviceId:'device',token:'test-token',fetcher:async(url,options)=>{
   assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');
   const body=JSON.parse(options.body);
   if(url.pathname.endsWith('/claim'))return Response.json({id:'job',revision,lease:{device:'device',fence:'fence'},request:scope});
