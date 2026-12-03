@@ -28,3 +28,27 @@ async function decideApproval(allowed){
 document.querySelector('#approveJob').addEventListener('click',()=>decideApproval(true));
 document.querySelector('#denyJob').addEventListener('click',()=>decideApproval(false));
 refreshApproval();setInterval(refreshApproval,2000);
+
+const reviewTab=document.querySelector('#reviewOpenTab'),inspectTab=document.querySelector('#inspectOpenTab'),openTabScope=document.querySelector('#openTabScope'),openTabResult=document.querySelector('#openTabResult');
+let openTabInspector,openTabApproval=null;
+reviewTab.addEventListener('click',async()=>{
+ reviewTab.disabled=true;inspectTab.hidden=true;openTabApproval=null;openTabResult.textContent='';openTabScope.textContent='';
+ try{
+  const {createOpenTabInspector}=await import('./local-job-executor.js');
+  openTabInspector?.cancel();
+  openTabInspector=createOpenTabInspector();
+  const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+  openTabApproval=await openTabInspector.prepare(tab?.id);
+  openTabScope.textContent='Inspect '+openTabApproval.url+'? Only numeric structural evidence will be collected.';
+  inspectTab.hidden=false;
+ }catch(error){openTabScope.textContent=error.message;}finally{reviewTab.disabled=false;}
+});
+inspectTab.addEventListener('click',async()=>{
+ const approval=openTabApproval;openTabApproval=null;inspectTab.hidden=true;reviewTab.disabled=true;
+ if(!approval){reviewTab.disabled=false;return;}
+ try{
+  const report=await openTabInspector.inspect(approval);
+  openTabResult.textContent=JSON.stringify(report.evidence,null,2);
+  openTabScope.textContent='Partial local evidence collected. No data uploaded.';
+ }catch(error){openTabScope.textContent=error.message;}finally{reviewTab.disabled=false;}
+});
