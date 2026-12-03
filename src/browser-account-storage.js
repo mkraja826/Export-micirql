@@ -102,8 +102,8 @@ export class BrowserAccountStorage {
      }
      if(this.env.BROWSER_USAGE_ENABLED==='true'&&body.action==='usage/get')return Response.json({...await account.usage.get(owner,now),subscription:await account.subscriptions.status(owner,now)});
      if(body.action==='pair/list')return Response.json({devices:await account.pairing.list(now)});
-     if(body.action==='job/get')return Response.json({job:await account.jobs.get(owner,args.id)??null});
-     if(body.action==='job/cancel'&&identity.scopes.includes('browser:cancel'))return Response.json(await account.jobs.update(owner,args.id,{action:'cancel',revision:args.revision,now}));
+     if(body.action==='job/get')return Response.json({job:await account.jobs.getForConnection(owner,args.id,identity.connectionId)});
+     if(body.action==='job/cancel'&&identity.scopes.includes('browser:cancel'))return Response.json(await account.jobs.cancelForConnection(owner,args.id,identity.connectionId,args.revision,now));
      return new Response(null,{status:403});
     }
    }catch(e){if(e instanceof InfrastructureLimitError)return Response.json({error:'RATE_LIMITED'},{status:429,headers:{'Retry-After':String(e.retryAfter)}});if(e instanceof UsageLimitError)return Response.json({error:e.code},{status:429});return new Response(null,{status:400});}
@@ -136,6 +136,7 @@ export class BrowserAccountStorage {
    if(bound!==undefined&&bound!==owner)throw Error('Account mismatch');
    if(bound===undefined)await tx.put('account-owner',owner);
   });
-  return {jobs:new BrowserJobStore(this.state.storage,{usageEnabled:this.env.BROWSER_USAGE_ENABLED==='true',maintenanceEnabled:this.env.BROWSER_INFRASTRUCTURE_GUARD_ENABLED==='true'}),usage:new BrowserUsage(this.state.storage),subscriptions:new BrowserSubscriptions(this.state.storage),pairing:new BrowserPairing(this.state.storage,owner),leases:new BrowserJobLeases(this.state.storage,owner)};
+  const recipientGrants=this.env.BROWSER_CURRENT_TAB_ENABLED==='true'?new BrowserMcpGrants(this.state.storage,owner,{clients:new Map([...await loadRegisteredClients(this.env),...configuredMcpClients(this.env)])}):null;
+  return {jobs:new BrowserJobStore(this.state.storage,{usageEnabled:this.env.BROWSER_USAGE_ENABLED==='true',maintenanceEnabled:this.env.BROWSER_INFRASTRUCTURE_GUARD_ENABLED==='true',resolveRecipient:recipientGrants?(tx,id,now)=>recipientGrants.recipient(tx,id,now):null}),usage:new BrowserUsage(this.state.storage),subscriptions:new BrowserSubscriptions(this.state.storage),pairing:new BrowserPairing(this.state.storage,owner),leases:new BrowserJobLeases(this.state.storage,owner)};
  }
 }
