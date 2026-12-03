@@ -10,8 +10,8 @@ const tools=[
  {name:'list_browser_capabilities',description:'List browser inspection capabilities and their actual availability. Remote execution is disabled.',inputSchema:schema({})},
  {name:'plan_browser_inspection',description:'Validate and normalize a browser-local inspection request. Does not navigate or create a job.',inputSchema:schema({tool:{type:'string',enum:TOOL_IDS},url:{type:'string',maxLength:2048},maxPages:{type:'integer',minimum:1,maximum:60},widths:{type:'array',items:{type:'integer',enum:VIEWPORTS},minItems:1,maxItems:3,uniqueItems:true}},['tool','url'])},
  {name:'get_browser_status',description:'List active device credentials for your account. Credentials do not prove a browser is online.',inputSchema:schema({})},
- {name:'get_job_status',description:'Read your account job status, not the locally stored report.',inputSchema:schema({id:idSchema},['id'])},
- {name:'cancel_job',description:'Cancel an existing account job using its current revision.',inputSchema:schema({id:idSchema,revision:{type:'integer',minimum:0}},['id','revision'])}
+ {name:'get_job_status',description:'Read the status of a job requested by this AI connection, not the locally stored report.',inputSchema:schema({id:idSchema},['id'])},
+ {name:'cancel_job',description:'Cancel a job requested by this AI connection using its current revision.',inputSchema:schema({id:idSchema,revision:{type:'integer',minimum:0}},['id','revision'])}
 ];
 const currentTabTools=[
  {name:'request_current_tab_inspection',description:'Queue a request for the user to inspect an already-open matching public page and explicitly share structural measurements. Does not navigate or execute automatically.',inputSchema:schema({id:idSchema,url:{type:'string',maxLength:2048}},['id','url'])},
