@@ -1,3 +1,5 @@
+import {buildCurrentTabReport,renderCurrentTabMarkdown} from './browser-professional-report.js';
+import {renderCurrentTabHtml,renderCurrentTabCsv} from './browser-report-exports.js';
 import {createGoogleLogin} from './browser-google-login.js';
 import {createGithubLogin} from './browser-github-login.js';
 import {createBrowserAuth} from './browser-auth.js';
@@ -43,12 +45,27 @@ async function connectionPanel(env,identity,token){
  const rows=connections.map(c=>'<li><strong>'+escapeHtml(c.clientId)+'</strong><p>'+escapeHtml(c.scopes.join(', '))+'</p><p>Connection expires '+escapeHtml(new Date(c.expiresAt).toISOString())+'</p><form method="post" action="'+base+'/connection/revoke"><input type="hidden" name="connectionId" value="'+escapeHtml(c.id)+'"><button>Revoke AI connection</button></form></li>').join('');
  return '<h2>AI connections ('+connections.length+'/20)</h2><ul>'+(rows||'<li>No active AI connections.</li>')+'</ul>';
 }
+async function reportCall(env,identity,token,action,body={}){
+ const object=env.BROWSER_ACCOUNTS.get(env.BROWSER_ACCOUNTS.idFromName(identity.owner));
+ const res=await object.fetch(new Request('https://account.internal/api/browser/report/'+action,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body)}));
+ if(!res.ok)throw Error('Report operation unavailable');return res.json();
+}
+async function reportPanel(env,identity,token){
+ if(env.BROWSER_CURRENT_TAB_ENABLED!=='true')return '<h2>Inspection reports</h2><p>Not enabled yet.</p>';
+ const {reports}=await reportCall(env,identity,token,'list');
+ const rows=reports.map(r=>{
+  const link=base+'/report?id='+encodeURIComponent(r.id)+'&amp;format=';
+  return '<li><p>'+escapeHtml(r.url)+'</p><p>'+escapeHtml(new Date(r.recordedAt).toISOString())+'</p><a href="'+link+'print">View / Print PDF</a> | <a href="'+link+'html">HTML</a> | <a href="'+link+'csv">CSV</a> | <a href="'+link+'json">JSON</a> | <a href="'+link+'markdown">Markdown</a></li>';
+ }).join('');
+ return '<h2>Recent inspection reports</h2><p>Up to 30 completed reports within the 24-hour access window. Save a local copy for your records.</p><ul>'+(rows||'<li>No reports available.</li>')+'</ul>';
+}
 async function dashboard(env,identity,token,invitation){
  const {devices}=await accountCall(env,identity,token,'list');
  const connections=await connectionPanel(env,identity,token);
+ const reports=await reportPanel(env,identity,token);
  const rows=devices.map(d=>'<li><code>'+escapeHtml(d.deviceId)+'</code><p>Credential expires '+escapeHtml(new Date(d.expiresAt).toISOString())+'</p><form method="post" action="'+base+'/device/revoke"><input type="hidden" name="deviceId" value="'+escapeHtml(d.deviceId)+'"><button>Revoke device</button></form></li>').join('');
  const invite=invitation?'<p>Copy your account ID and one-time code into the MiCirql extension. The code expires in five minutes. Do not share it.</p><label>Account ID <input readonly value="'+escapeHtml(identity.owner)+'"></label><label>Pairing code <input readonly value="'+escapeHtml(invitation.code)+'"></label>':'';
- return html('<h1>MiCirql account</h1><p>You are signed in.</p><h2>Paired devices ('+devices.length+'/5)</h2><ul>'+(rows||'<li>No active device credentials.</li>')+'</ul><form method="post" action="'+base+'/device/issue"><button>Generate pairing code</button></form>'+invite+connections+'<h2>Subscription and usage</h2><p>Not available yet.</p><form method="post" action="'+base+'/logout"><button>Sign out</button></form>');
+ return html('<h1>MiCirql account</h1><p>You are signed in.</p><h2>Paired devices ('+devices.length+'/5)</h2><ul>'+(rows||'<li>No active device credentials.</li>')+'</ul><form method="post" action="'+base+'/device/issue"><button>Generate pairing code</button></form>'+invite+connections+reports+'<h2>Subscription and usage</h2><p>Not available yet.</p><form method="post" action="'+base+'/logout"><button>Sign out</button></form>');
 }
 export async function routeBrowserLogin(request,env,{fetcher=fetch}={}){
  const url=new URL(request.url);
@@ -56,6 +73,22 @@ export async function routeBrowserLogin(request,env,{fetcher=fetch}={}){
  if(!env.BROWSER_ACCOUNTS||!/^[a-f0-9]{64}$/.test(env.BROWSER_SESSION_SECRET||''))return html('<h1>Account service unavailable</h1>',503);
  const auth=createBrowserAuth({sessionSecret:env.BROWSER_SESSION_SECRET});
  try{
+  if(url.pathname===base+'/report'&&request.method==='GET'){
+   if(env.BROWSER_CURRENT_TAB_ENABLED!=='true')return html('<h1>Reports unavailable</h1>',404);
+   const token=readLoginCookie(request,sessionCookie);
+   const identity=token?await auth.authenticate(new Request(origin,{headers:{Authorization:'Bearer '+token}})):null;
+   if(identity?.kind!=='session')return html('<h1>Sign in required</h1>',401);
+   if(url.searchParams.getAll('id').length!==1||url.searchParams.getAll('format').length!==1||[...url.searchParams.keys()].some(k=>!['id','format'].includes(k)))return html('<h1>Invalid report request</h1>',400);
+   const id=url.searchParams.get('id'),format=url.searchParams.get('format');
+   if(!/^[A-Za-z0-9_-]{1,128}$/.test(id)||!['print','html','csv','json','markdown'].includes(format))return html('<h1>Invalid report request</h1>',400);
+   const {report}=await reportCall(env,identity,token,'get',{id});
+   if(!report)return html('<h1>Report not found or expired</h1>',404);
+   const document=buildCurrentTabReport(report);
+   const type={print:'text/html',html:'text/html',csv:'text/csv',json:'application/json',markdown:'text/markdown'}[format];
+   const content=format==='print'||format==='html'?renderCurrentTabHtml(document):format==='csv'?renderCurrentTabCsv(document):format==='json'?JSON.stringify(document,null,2):renderCurrentTabMarkdown(document);
+   const download=format==='print'?{}:{'Content-Disposition':'attachment; filename="micirql-inspection.'+(format==='markdown'?'md':format)+'"'};
+   return new Response(content,{headers:{...headers,'Content-Type':type+'; charset=utf-8',...download}});
+  }
   if(url.pathname===base&&request.method==='GET'&&!url.search){
    const token=readLoginCookie(request,sessionCookie);
    const identity=token?await auth.authenticate(new Request(origin,{headers:{Authorization:'Bearer '+token}})):null;
