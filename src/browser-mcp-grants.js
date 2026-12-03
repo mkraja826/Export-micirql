@@ -1,7 +1,7 @@
 // Internal OAuth grant primitives, not a public authorization server.
 // The caller must authenticate the account and obtain explicit consent first.
 export const MCP_RESOURCE='https://tools.micirql.com/mcp/browser';
-export const MCP_SCOPES=Object.freeze(['browser:read','browser:cancel']);
+export const MCP_SCOPES=Object.freeze(['browser:read','browser:cancel','browser:inspect','browser:report']);
 const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 const token=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');
@@ -101,7 +101,7 @@ export class BrowserMcpGrants{
   return this.storage.transaction(async tx=>{
    const grant=await tx.get(key);
    if(!grant||grant.expiresAt<=now||grant.resource!==resource||!this.clients.has(grant.clientId))return null;
-   return {kind:'mcp',owner:this.owner,clientId:grant.clientId,scopes:[...grant.scopes]};
+   return {kind:'mcp',owner:this.owner,clientId:grant.clientId,connectionId:grant.connectionId,scopes:[...grant.scopes]};
   });
  }
  async revoke(accessToken){
