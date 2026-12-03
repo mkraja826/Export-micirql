@@ -321,7 +321,8 @@ async function readWebsiteHtml(url){
  }finally{if(observe)chrome.webRequest.onHeadersReceived.removeListener(onHeaders);if(observeNavigation)chrome.webNavigation.onErrorOccurred.removeListener(onNavigationError);try{await chrome.tabs.remove(tab.id)}catch{}}
 }
 // Browser-observed, read-only layout QA: no clicking, form submission or input values.
-async function readQaLayout(rawUrl){
+async function readQaLayout(rawUrl,selectedWidths=[375,768,1440]){
+ if(!Array.isArray(selectedWidths)||!selectedWidths.length||selectedWidths.length>3||new Set(selectedWidths).size!==selectedWidths.length||selectedWidths.some(w=>![375,768,1440].includes(w)))throw Error('Invalid QA viewport scope');
  const parsed=new URL(rawUrl);
  if(!['http:','https:'].includes(parsed.protocol)||parsed.username||parsed.password)throw Error('Invalid public website URL');
  const tab=await chrome.tabs.create({url:parsed.href,active:false});
@@ -333,7 +334,7 @@ async function readQaLayout(rawUrl){
   const finalUrl=new URL(loaded.url||'');
   if(!['http:','https:'].includes(finalUrl.protocol)||finalUrl.origin!==parsed.origin)throw Error('QA layout page redirected outside the selected website');
   await chrome.debugger.attach(target,'1.3');attached=true;
-  const widths=[375,768,1440],observations=[];
+  const widths=selectedWidths,observations=[];
   for(const width of widths){
    try{
     await cdp(target,'Emulation.setDeviceMetricsOverride',{width,height:PRESETS[width],deviceScaleFactor:1,mobile:width===375});
@@ -678,9 +679,9 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
 // Internal collector bindings for the commercial executor. No new message routes.
 // Remote execution remains disabled until approval and network policy are wired.
 function commercialInspectionHandlers(){
- const guarded=(busy,setBusy,fn)=>async({url,signal})=>{
+ const guarded=(busy,setBusy,fn)=>async({url,widths,signal})=>{
   if(signal?.aborted||busy())throw Error('Collector unavailable');
-  setBusy(true);try{const result=await fn(url);if(signal?.aborted)throw Error('Cancelled');return result;}finally{setBusy(false);}
+  setBusy(true);try{const result=await fn(url,widths);if(signal?.aborted)throw Error('Cancelled');return result;}finally{setBusy(false);}
  };
  return new Map([
  ['READ_SEO_HTML',guarded(()=>seoBusy,v=>{seoBusy=v},readWebsiteHtml)],
