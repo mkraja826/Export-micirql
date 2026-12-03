@@ -1,6 +1,5 @@
 import {authenticateBrowserRequest} from './browser-session-security.js';
 import {requireKnownOwner,publicGuard} from './browser-infrastructure-guard.js';
-import {createBrowserAuth} from './browser-auth.js';
 import {routeBrowserAccount} from './browser-account-router.js';
 import {validateBrowserJob,TOOL_IDS,VIEWPORTS} from './browser-job-contract.js';
 import {readJsonLimited,PayloadTooLargeError} from './request-limits.js';
@@ -28,15 +27,15 @@ const supportedVersions=Object.freeze(['2025-03-26','2025-06-18','2025-11-25']);
 const scopeForTool=name=>name==='request_current_tab_inspection'?['browser:read','browser:inspect','browser:report']:['get_current_tab_report','get_multipage_report','get_multiviewport_report'].includes(name)?['browser:read','browser:report']:name==='cancel_job'?['browser:read','browser:cancel']:['browser:read'];
 function describeTool(tool,oauth){
  const writes=['request_current_tab_inspection','cancel_job'].includes(tool.name);
- const annotations={readOnlyHint:!writes,destructiveHint:tool.name==='cancel_job',idempotentHint:true,openWorldHint:false};
+ const annotations={readOnlyHint:!writes,destructiveHint:tool.name==='cancel_job',idempotentHint:tool.name!=='cancel_job',openWorldHint:false};
  return {...tool,annotations,...(oauth?{securitySchemes:[{type:'oauth2',scopes:scopeForTool(tool.name)}],_meta:{securitySchemes:[{type:'oauth2',scopes:scopeForTool(tool.name)}]}}:{})};
 }
 const content=data=>({content:[{type:'text',text:JSON.stringify(data)}]});
-function publicJob(job,owner){
+function publicJob(job,owner,reportAllowed=false){
  if(!job)return null;
  if(job.owner!==owner)throw Error('Account mismatch');
  const {id,state,revision,progress,createdAt,updatedAt,expiresAt,errorCode}=job;
- return {id,state,revision,progress,createdAt,updatedAt,expiresAt,errorCode,reportAvailableToAI:job.mode==='current-tab-summary'&&job.state==='completed'&&Date.now()-job.updatedAt<86400000};
+ return {id,state,revision,progress,createdAt,updatedAt,expiresAt,errorCode,reportAvailableToAI:reportAllowed&&job.mode==='current-tab-summary'&&job.state==='completed'&&Number.isSafeInteger(job.updatedAt)&&job.updatedAt<=Date.now()&&Date.now()-job.updatedAt<86400000};
 }
 export async function routeBrowserMcp(request,env){
  if(env.BROWSER_MCP_ENABLED!=='true'||env.BROWSER_ACCOUNTS_ENABLED!=='true')return response({error:'BROWSER_MCP_DISABLED'},404);
@@ -120,7 +119,7 @@ export async function routeBrowserMcp(request,env){
    if(args.format!==undefined&&!['json','markdown'].includes(args.format))throw Error('Invalid report format');
    return rpc(id,content(await call('current-tab/report',{id:args.id,format:args.format??'json'})));
   }
-  if(name==='get_job_status'){const {job}=await call('job/get',{id:args.id});return rpc(id,content({job:publicJob(job,identity.owner)}));}
+  if(name==='get_job_status'){const {job}=await call('job/get',{id:args.id});return rpc(id,content({job:publicJob(job,identity.owner,currentTabEnabled&&identity.scopes.includes('browser:report'))}));}
   if(name==='cancel_job'){
    if(!Number.isSafeInteger(args.revision)||args.revision<0)throw Error('Invalid revision');
    return rpc(id,content({job:publicJob(await call('job/cancel',{id:args.id,revision:args.revision}),identity.owner)}));
