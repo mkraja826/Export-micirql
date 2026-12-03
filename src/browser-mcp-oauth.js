@@ -1,3 +1,4 @@
+import {requireBetaOwner} from './browser-beta-admission.js';
 import {authenticateBrowserRequest,securityEnabled,sessionCall,sealContinuation} from './browser-session-security.js';
 import {requireKnownOwner,publicGuard} from './browser-infrastructure-guard.js';
 import {registrationPolicy,loadRegisteredClients} from './browser-mcp-client-registry.js';
@@ -37,6 +38,7 @@ async function form(request){
  return new URLSearchParams(new TextDecoder('utf-8',{fatal:true}).decode(all));
 }
 async function account(env,owner,action,body,token){
+ requireBetaOwner(env,owner);
  if(!token)await requireKnownOwner(env,owner);
  const stub=env.BROWSER_ACCOUNTS.get(env.BROWSER_ACCOUNTS.idFromName(owner));
  const headers={'Content-Type':'application/json'};if(token)headers.Authorization='Bearer '+token;
