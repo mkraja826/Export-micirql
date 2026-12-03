@@ -74,11 +74,12 @@ export class BrowserJobStore {
    return result;
   });
  }
- async completeCurrentTab(owner,id,{revision,url,evidence,shareApproved,connectionId},now){
+ async completeCurrentTab(owner,id,{revision,url,evidence,shareApproved,connectionId},now,deviceCheck=null){
   if(shareApproved!==true)throw Error('Explicit evidence sharing approval required');
   const summary=validateCurrentTabEvidence(evidence),target=validatePublicInspectionUrl(url).href;
   const key=this.key(owner,id),resultRef=crypto.randomUUID();
   return this.storage.transaction(async tx=>{
+   if(deviceCheck&&!await deviceCheck(tx,now))throw Error('Device unavailable');
    const job=await tx.get(key);
    if(!job||job.mode!=='current-tab-summary'||job.state!=='queued'||job.revision!==revision||job.request.url!==target||now>=job.expiresAt)throw Error('Request unavailable');
    if(this.resolveRecipient&&(connectionId!==job.connectionId||!await this.resolveRecipient(tx,job.connectionId,now)))throw Error('Recipient unavailable');
