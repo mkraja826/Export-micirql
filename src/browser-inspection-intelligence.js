@@ -1,3 +1,4 @@
+import {rateCurrentTab} from './browser-quality-rating.js';
 import {validateCurrentTabEvidence} from './browser-current-tab-evidence.js';
 export function analyzeCurrentTab(input){
  const e=validateCurrentTabEvidence(input);
@@ -46,5 +47,5 @@ export function analyzeCurrentTab(input){
  }
  const counts={observed:0,issue:0,advisory:0,not_applicable:0};
  for(const section of sections)for(const item of section.checks)counts[item.status]++;
- return {version:e.advanced?2:1,scope:'single-document-single-viewport',state:'partial',source:'customer-approved-browser-measurements',sections,counts,overallScore:null,scoreReason:'Insufficient evidence for an overall website quality score.',limitations:['Observations are point-in-time and device-reported, not independently authenticated page measurements.','Counts may be capped at 10000.',e.advanced?'No raw page content, screenshots, resource URLs or network waterfall were collected. Navigation timings are browser-reported snapshots.':'No website content, screenshots or network measurements were collected.']};
+ return {version:e.advanced?2:1,scope:'single-document-single-viewport',state:'partial',source:'customer-approved-browser-measurements',sections,counts,rating:rateCurrentTab(e),overallScore:null,scoreReason:'Insufficient evidence for an overall website quality score.',limitations:['Observations are point-in-time and device-reported, not independently authenticated page measurements.','Counts may be capped at 10000.',e.advanced?'No raw page content, screenshots, resource URLs or network waterfall were collected. Navigation timings are browser-reported snapshots.':'No website content, screenshots or network measurements were collected.']};
 }
