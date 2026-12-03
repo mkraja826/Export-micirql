@@ -35,7 +35,7 @@ export function createAccountGateway({authenticate,resolveAccount,now=Date.now,c
     if(guard)await guard();
     // Only verified devices may claim and update jobs; lease fencing is enforced transactionally.
     if(currentTabEnabled&&path==='/api/browser/current-tab/pending')return reply({jobs:await account.jobs.pendingCurrentTabs(identity.owner,t)});
-    if(currentTabEnabled&&path==='/api/browser/current-tab/complete')return reply(await account.jobs.completeCurrentTab(identity.owner,body.id,{revision:body.revision,url:body.url,evidence:body.evidence,shareApproved:body.shareApproved,connectionId:body.connectionId},t));
+    if(currentTabEnabled&&path==='/api/browser/current-tab/complete')return reply(await account.jobs.completeCurrentTab(identity.owner,body.id,{revision:body.revision,url:body.url,evidence:body.evidence,shareApproved:body.shareApproved,connectionId:body.connectionId},t,await account.pairing.credentialCheck(identity.deviceId,identity.token)));
     if(path==='/api/browser/job/claim')return reply(await account.leases.claim(body.id,identity.deviceId,t));
     if(path==='/api/browser/job/update')return reply(await account.leases.update(body.id,identity.deviceId,body.fence,{action:body.action,revision:body.revision,progress:body.progress,resultRef:body.resultRef,errorCode:body.errorCode},t));
     if(path==='/api/browser/device/status')return reply({connected:true});
