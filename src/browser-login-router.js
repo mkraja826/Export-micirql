@@ -1,3 +1,4 @@
+import {betaAllows} from './browser-beta-admission.js';
 import {authenticateBrowserRequest,securityEnabled,sessionCall,openContinuation} from './browser-session-security.js';
 import {registryCall,publicGuard} from './browser-infrastructure-guard.js';
 import {buildCurrentTabReport,renderCurrentTabMarkdown} from './browser-professional-report.js';
@@ -155,6 +156,7 @@ export async function routeBrowserLogin(request,env,{fetcher=fetch}={}){
    const attempt=await stateCall(env,state,'consume',{state,binding,provider:name});
    if(!attempt||attempt.provider!==name)throw Error('Login attempt unavailable');
    const identity=await login.exchange({code,attempt});
+   if(!betaAllows(env,identity.owner))return html('<h1>Private beta access unavailable</h1><p>This verified account is not enrolled in the test cohort.</p>',403);
    await registryCall(env,'register',{owner:identity.owner});
    const session=await auth.issueSession(identity.owner);
    if(securityEnabled(env))await sessionCall(env,identity.owner,session.token,'register');
