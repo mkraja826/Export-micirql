@@ -22,9 +22,10 @@ export class BrowserPairing {
    const key='pair:'+this.owner,pair=await tx.get(key);
    if(!pair||pair.hash!==hash||now>=pair.expiresAt)throw Error('Invalid pairing');
    const deviceKey='device:'+this.owner+':'+deviceId;
-   const existing=await tx.get(deviceKey);
-   if(!existing&&(await tx.list({prefix:'device:'+this.owner+':',limit:5})).size>=5)throw Error('Device limit');
-   await tx.put(deviceKey,{tokenHash,expiresAt:now+86400000});
+   const entries=await tx.list({prefix:'device:'+this.owner+':',limit:5});
+   for(const [k,d] of entries)if(d.expiresAt<=now){await tx.delete(k);entries.delete(k);}
+   if(!entries.has(deviceKey)&&entries.size>=5)throw Error('Device limit');
+   await tx.put(deviceKey,{tokenHash,pairedAt:now,expiresAt:now+86400000});
    await tx.delete(key);
   });
   return {deviceId,token,expiresAt:now+86400000};
@@ -35,6 +36,19 @@ export class BrowserPairing {
   return this.storage.transaction(async tx=>{
    const d=await tx.get('device:'+this.owner+':'+deviceId);
    return !!d&&now<d.expiresAt&&d.tokenHash===hash;
+  });
+ }
+ async list(now){
+  if(!Number.isSafeInteger(now))throw Error('Invalid time');
+  const prefix='device:'+this.owner+':';
+  return this.storage.transaction(async tx=>{
+   const rows=await tx.list({prefix,limit:5});
+   const devices=[];
+   for(const [key,d] of rows){
+    if(d.expiresAt<=now){await tx.delete(key);continue;}
+    devices.push({deviceId:key.slice(prefix.length),pairedAt:d.pairedAt??null,expiresAt:d.expiresAt});
+   }
+   return devices;
   });
  }
  async revoke(deviceId){if(!valid(deviceId))throw Error('Invalid device');return this.storage.transaction(tx=>tx.delete('device:'+this.owner+':'+deviceId));}
