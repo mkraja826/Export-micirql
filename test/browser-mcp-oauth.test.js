@@ -112,3 +112,31 @@ test('hardened consent requires a registered session, exact challenge and one-ti
  assert.equal((await f.oauth(authorization,{headers})).status,303);
  assert.equal((await f.form(base+'/authorize',approve,{origin,...headers})).status,401);
 });
+
+test('OAuth metadata, negotiation and tool declarations support legacy stateless MCP clients',async()=>{
+ const f=await fixture();f.env.BROWSER_CURRENT_TAB_ENABLED='true';
+ const metadata=await (await f.oauth(MCP_AUTH_METADATA_PATH)).json();
+ assert.equal(metadata.authorization_response_iss_parameter_supported,true);
+ const unauth=await f.mcp('invalid','tools/list');
+ assert.equal(unauth.status,401);
+ assert.match(unauth.headers.get('WWW-Authenticate'),/scope="browser:read browser:inspect browser:report"/);
+ const approve=new URLSearchParams(f.params);approve.set('scope','browser:read browser:inspect browser:report browser:cancel');approve.set('decision','allow');
+ const response=await f.form(base+'/authorize',approve,{origin,cookie:f.cookie});
+ assert.equal(response.status,303);
+ const callback=new URL(response.headers.get('location'));assert.equal(callback.searchParams.get('iss'),origin);
+ const exchange=new URLSearchParams({grant_type:'authorization_code',code:callback.searchParams.get('code'),client_id:'client',redirect_uri:redirectUri,resource:MCP_RESOURCE,code_verifier:verifier});
+ const token=(await (await f.form(base+'/token',exchange)).json()).access_token;
+ for(const version of ['2025-03-26','2025-06-18','2025-11-25']){
+  const result=await (await f.mcp(token,'initialize',{protocolVersion:version,capabilities:{},clientInfo:{name:'fixture',version:'1'}})).json();
+  assert.equal(result.result.protocolVersion,version);
+ }
+ const tools=(await (await f.mcp(token,'tools/list')).json()).result.tools;
+ const request=tools.find(t=>t.name==='request_current_tab_inspection'),report=tools.find(t=>t.name==='get_current_tab_report'),cancel=tools.find(t=>t.name==='cancel_job');
+ assert.equal(request.annotations.readOnlyHint,false);assert.equal(request.annotations.destructiveHint,false);
+ assert.equal(cancel.annotations.destructiveHint,true);assert.equal(cancel.annotations.idempotentHint,false);
+ assert.equal(report.annotations.readOnlyHint,true);
+ assert.deepEqual(request.securitySchemes[0].scopes,['browser:read','browser:inspect','browser:report']);
+ assert.deepEqual(request.securitySchemes,request._meta.securitySchemes);
+ const invalidHeader=await routeBrowserMcp(new Request(MCP_RESOURCE,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,'MCP-Protocol-Version':'unsupported'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})}),f.env);
+ assert.equal(invalidHeader.status,400);
+});
