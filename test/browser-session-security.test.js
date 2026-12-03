@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {SessionSecurity,sealContinuation,openContinuation} from '../src/browser-session-security.js';
+import {BrowserMcpGrants,MCP_RESOURCE} from '../src/browser-mcp-grants.js';
 import {BrowserLoginState} from '../src/browser-login-state.js';
 function memory(){
  let data=new Map(),tail=Promise.resolve();
@@ -42,4 +43,26 @@ test('signed continuation is local, expiring, and carried by one-use provider st
  assert.equal(await store.consume(state,'d'.repeat(43),'google',now+1),null);
  assert.equal((await store.consume(state,binding,'google',now+1)).resume,path);
  assert.equal(await store.consume(state,binding,'google',now+2),null);
+});
+
+test('atomic code issuance rolls back consent on write failure and allows exactly one successful retry',async()=>{
+ const storage=memory(),security=new SessionSecurity(storage);
+ const grants=new BrowserMcpGrants(storage,'accountA',{clients:new Map([['client',['https://client.example/callback']]])});
+ const verifier='a'.repeat(43),codeChallenge=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))).toString('base64url');
+ const request={clientId:'client',redirectUri:'https://client.example/callback',resource:MCP_RESOURCE,scopes:['browser:read'],codeChallenge,state:'state'};
+ await security.register(token,now+900000,now);
+ const {challenge}=await security.createConsent(token,request,now);
+ const original=storage.transaction.bind(storage);
+ storage.transaction=fn=>original(tx=>fn({...tx,put:async(k,v)=>{if(k.startsWith('mcp:accountA:code:'))throw Error('simulated write failure');return tx.put(k,v);}}));
+ const consumeConsent=await security.prepareConsentConsumption(token,request,challenge,now+1);
+ await assert.rejects(grants.issue(request,now+1,{consumeConsent}),/simulated write failure/);
+ storage.transaction=original;
+ const results=await Promise.allSettled([grants.issue(request,now+2,{consumeConsent}),grants.issue(request,now+2,{consumeConsent})]);
+ assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+ const {code}=results.find(r=>r.status==='fulfilled').value;
+ assert.match((await grants.redeem({code,clientId:request.clientId,redirectUri:request.redirectUri,resource:request.resource,verifier},now+3)).access_token,/^m1[.]accountA[.]/);
+ const revoked=await security.createConsent(token,request,now+4);
+ const revokedProof=await security.prepareConsentConsumption(token,request,revoked.challenge,now+5);
+ await security.revoke(token);
+ await assert.rejects(grants.issue(request,now+5,{consumeConsent:revokedProof}),/Consent unavailable/);
 });
