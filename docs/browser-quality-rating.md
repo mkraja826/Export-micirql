@@ -30,3 +30,7 @@ Advisories, ambiguous structural observations and timing snapshots remain findin
 - Validate the rubric on representative reference sites with human review and repeatability tests.
 - Define coverage gates, severity handling, calibration and version migration before enabling a site-wide numeric rating.
 - Treat conversion design heuristics separately from measured conversion outcomes. No ranking or conversion guarantee.
+
+## V2 technical evidence extension
+
+Reports containing the technical evidence block use methodology micirql-quality-v2. Two points of the existing 10-point technical budget become measurable through the unique-DOM-ID criterion. The criterion is binary: all nonempty IDs observed in a complete main-document scan are unique, or duplicate IDs are present. An incomplete scan remains unverified. Maximum weighted coverage rises from 8% to 10% for the advanced collector. Older reports retain V1 behavior. Fragment resolution, image loading candidates and positive tabindex remain advisory observations, not scored quality criteria. The inspection does not fetch link destinations or certify accessibility, security or website quality.
