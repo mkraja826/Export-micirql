@@ -1,3 +1,4 @@
+import {requireBetaOwner} from './browser-beta-admission.js';
 import {authenticateBrowserRequest} from './browser-session-security.js';
 import {requireKnownOwner,publicGuard} from './browser-infrastructure-guard.js';
 import {routeBrowserAccount} from './browser-account-router.js';
@@ -53,6 +54,7 @@ export async function routeBrowserMcp(request,env){
   if(!match)return unauthorized();
   accessToken=match[1];const owner=match[2];
   try{
+   requireBetaOwner(env,owner);
    await requireKnownOwner(env,owner);
    stub=env.BROWSER_ACCOUNTS.get(env.BROWSER_ACCOUNTS.idFromName(owner));
    const res=await stub.fetch(new Request('https://account.internal/mcp-grant/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({owner,accessToken})}));
