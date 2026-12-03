@@ -1,4 +1,5 @@
 import {validatePublicInspectionUrl} from '../extension/local-job-executor.js';
+import {headerNoindex} from './seo-robots-directives.js';
 import {inspectSeoHtml} from './seo-inspector.js';
 export const QUICK_AUDIT_MAX_BYTES=512*1024;
 const MAX_TARGETS=20;
@@ -44,9 +45,10 @@ export function quickSeoReport(html,target,{httpNoindex=false}={}){
   titlePresent:!!raw.title,descriptionPresent:!!raw.description,languagePresent:!!raw.lang,viewportPresent:!!raw.viewport,
   canonicalPresent:!!raw.canonical,h1Count:Math.min(10000,raw.h1Count),imageCount:Math.min(10000,raw.imageCount),
   imagesMissingAlt:Math.min(10000,raw.imagesMissingAlt),structuredDataCount:Math.min(10000,raw.structuredDataCount),
-  htmlNoindexObserved:raw.findings.some(f=>f.code==='noindex'),httpNoindexObserved:httpNoindex===true
+  htmlNoindexObserved:raw.findings.some(f=>f.code==='noindex'),httpNoindexObserved:httpNoindex===null?null:httpNoindex===true
  }:null;
  const findings=usable?raw.findings.filter(f=>Object.hasOwn(descriptions,f.code)).map(f=>({code:f.code,recommendation:descriptions[f.code]})):[];
+ if(usable&&httpNoindex===null)findings.push({code:'http_noindex_unverified',recommendation:'Review original X-Robots-Tag fields to determine crawler scope.'});
  if(usable&&httpNoindex===true)findings.push({code:'http_noindex',recommendation:'Confirm whether the observed HTTP X-Robots-Tag noindex directive is intentional.'});
  return {schema:'micirql-quick-seo-v1',target:url,scope:'single-document-static-html',status:usable?'partial_evidence':'unusable_capture',observations,findings,
   overallWebsiteScore:null,htmlScore:null,limitations:['Static HTML source analysis only; no JavaScript execution or rendered DOM.','No crawl, ranking data, robots.txt, canonical destination verification, broken-link testing or performance measurements.','Heuristic parser observations are not a complete SEO audit.','No raw page text, link destinations or snippets included.']};
@@ -86,7 +88,7 @@ export function createRestrictedQuickSeo({approvedTargets,egressFetch}={}){
    const bytes=new Uint8Array(size);let offset=0;
    for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
    const html=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
-   const httpNoindex=/(?:^|[\s,:])(?:noindex|none)(?:$|[\s,])/i.test(response.headers.get('x-robots-tag')||'');
+   const httpNoindex=headerNoindex(response.headers.get('x-robots-tag'));
    if(signal.aborted)throw Error('Audit deadline exceeded');
    const report=quickSeoReport(html,url,{httpNoindex});
    if(signal.aborted)throw Error('Audit deadline exceeded');
