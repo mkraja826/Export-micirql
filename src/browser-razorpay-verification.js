@@ -24,12 +24,20 @@ export async function verifyRazorpayNotification(request,{secret,accountId}){
  const supplied=Uint8Array.from(signature.match(/../g),x=>parseInt(x,16));
  if(!await crypto.subtle.verify('HMAC',key,supplied,raw))throw Error('Invalid notification signature');
  const body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));
- if(body?.entity!=='event'||body.account_id!==accountId||typeof body.event!=='string'||!/^[a-z_]+\.[a-z_]+$/.test(body.event)||!Number.isSafeInteger(body.created_at)||body.created_at<0)throw Error('Invalid notification payload');
+ if(body?.entity!=='event'||body.account_id!==accountId||typeof body.event!=='string'||!/^(?:[a-z_]+\.[a-z_]+|payment\.dispute\.[a-z_]+)$/.test(body.event)||!Number.isSafeInteger(body.created_at)||body.created_at<0)throw Error('Invalid notification payload');
  const subscriptionId=body.payload?.subscription?.entity?.id,paymentId=body.payload?.payment?.entity?.id;
+ const adverseKind=body.event.startsWith('refund.')?'refund':body.event.startsWith('payment.dispute.')?'dispute':null;
+ const adverse=adverseKind?body.payload?.[adverseKind]?.entity:null;
+ const adverseId=validId(adverse?.id,adverseKind==='refund'?'rfnd_':'disp_')?adverse.id:null;
+ const adversePayment=validId(adverse?.payment_id,'pay_')?adverse.payment_id:null;
+ const paymentHint=validId(paymentId,'pay_')?paymentId:null;
+ // Conflicting signed references must not be used to select an account.
+ const conflict=adversePayment!==null&&paymentHint!==null&&adversePayment!==paymentHint;
  // The event ID header is not covered by the HMAC. Use the signed-body digest
  // as an additional deduplication key. No raw payload or PII is returned.
  return {eventId,bodyDigest:hex(await crypto.subtle.digest('SHA-256',raw)),event:body.event,createdAt:body.created_at,
-  subscriptionId:validId(subscriptionId,'sub_')?subscriptionId:null,paymentId:validId(paymentId,'pay_')?paymentId:null,
+  subscriptionId:validId(subscriptionId,'sub_')?subscriptionId:null,paymentId:conflict?null:(paymentHint??adversePayment),
+  ...(adverseKind?{adverseKind,adverseId:conflict?null:adverseId}:{}),
   disposition:'reconciliation_required'};
 }
 // Read-only test-mode lookup. Expected invoice/amount/currency MUST originate
