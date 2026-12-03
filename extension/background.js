@@ -1,3 +1,9 @@
+import {createApprovalBroker} from './job-approval.js';
+import {createInspectionAdapters} from './inspection-adapters.js';
+import {createLocalExecutor} from './local-job-executor.js';
+import {createJobClient} from './job-client.js';
+import {openReportStore} from './local-report-store.js';
+const commercialApproval=createApprovalBroker();
 const PRESETS={375:812,768:1024,1440:900};
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 let captureBusy=false;
@@ -610,6 +616,12 @@ async function readPerformanceObservation(rawUrl){
 }
 chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
  if(sender.id!==chrome.runtime.id)return false;
+ if(['COMMERCIAL_APPROVAL_INSPECT','COMMERCIAL_APPROVAL_DECIDE'].includes(message?.type)){
+  if(sender.tab||sender.url!==chrome.runtime.getURL('popup.html'))return false;
+  if(message.type==='COMMERCIAL_APPROVAL_INSPECT')sendResponse({approval:commercialApproval.inspect()});
+  else sendResponse({ok:commercialApproval.decide(message.id,message.allowed)});
+  return false;
+ }
  // The first-party site bridge can request page inspection; reject other web-tab senders.
  const trustedOrigins=new Set(['https://tools.micirql.com','https://export.micirql.com']);
  if(sender.tab){let senderOrigin;try{senderOrigin=new URL(sender.url||sender.tab.url).origin}catch{return false}if(!trustedOrigins.has(senderOrigin))return false;}
@@ -678,4 +690,9 @@ function commercialInspectionHandlers(){
  ['READ_SECURITY_HEADERS',async({url})=>readSecurityHeaders(url)],
  ['READ_LINK_SITEMAP',async({url})=>readSitemapEvidence(url)]
  ]);
+}
+
+// Internal factory only. No remote execution entry point until network policy and identity are integrated.
+function createCommercialExecutor({origin,deviceId,token,owner}){
+ return createLocalExecutor({client:createJobClient({origin,deviceId,token}),store:openReportStore(),owner,adapters:createInspectionAdapters({handlers:commercialInspectionHandlers()}),approve:(scope,signal)=>commercialApproval.approve(scope,signal)});
 }
