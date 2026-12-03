@@ -1,0 +1,79 @@
+import {createBrowserAuth} from './browser-auth.js';
+import {readLoginCookie} from './browser-login-router.js';
+import {MCP_RESOURCE,MCP_SCOPES} from './browser-mcp-grants.js';
+const origin=new URL(MCP_RESOURCE).origin;
+const base='/oauth/micirql';
+export const MCP_METADATA_PATH='/.well-known/oauth-protected-resource/mcp/browser';
+export const MCP_AUTH_METADATA_PATH='/.well-known/oauth-authorization-server';
+const safe={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"};
+const json=(data,status=200)=>Response.json(data,{status,headers:safe});
+const html=(body,status=200)=>new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MiCirql authorization</title><main>'+body+'</main></html>',{status,headers:{...safe,'Content-Type':'text/html; charset=utf-8'}});
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
+export function configuredMcpClients(env){
+ const raw=JSON.parse(env.BROWSER_MCP_CLIENTS||'{}');
+ if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length>30)throw Error('Invalid client registry');
+ return new Map(Object.entries(raw).map(([client,redirects])=>{
+  if(!id(client)||!Array.isArray(redirects)||redirects.length<1||redirects.length>10||redirects.some(r=>{try{const u=new URL(r);return typeof r!=='string'||r.length>2048||u.protocol!=='https:'||!!u.username||!!u.password||!!u.hash||u.href!==r;}catch{return true;}}))throw Error('Invalid client registration');
+  return [client,redirects];
+ }));
+}
+function one(params,key){const v=params.getAll(key);if(v.length!==1||!v[0])throw Error('Invalid parameter');return v[0];}
+function authorization(params,clients){
+ const clientId=one(params,'client_id'),redirectUri=one(params,'redirect_uri'),resource=one(params,'resource'),state=one(params,'state'),codeChallenge=one(params,'code_challenge'),scopes=one(params,'scope').split(' ');
+ if(!clients.get(clientId)?.includes(redirectUri)||resource!==MCP_RESOURCE||state.length>512||! /^[A-Za-z0-9_-]{43}$/.test(codeChallenge)||one(params,'response_type')!=='code'||one(params,'code_challenge_method')!=='S256'||!scopes.includes('browser:read')||new Set(scopes).size!==scopes.length||scopes.some(s=>!MCP_SCOPES.includes(s)))throw Error('Invalid authorization');
+ return {clientId,redirectUri,resource,state,codeChallenge,scopes};
+}
+async function form(request){
+ if(request.headers.get('content-type')?.split(';')[0]!=='application/x-www-form-urlencoded')throw Error('Invalid content type');
+ const reader=request.body?.getReader();if(!reader)throw Error('Missing body');
+ let size=0;const chunks=[];
+ try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>8192){await reader.cancel();throw Error('Body too large');}chunks.push(value);}}finally{reader.releaseLock();}
+ const all=new Uint8Array(size);let offset=0;for(const chunk of chunks){all.set(chunk,offset);offset+=chunk.byteLength;}
+ return new URLSearchParams(new TextDecoder('utf-8',{fatal:true}).decode(all));
+}
+async function account(env,owner,action,body,token){
+ const stub=env.BROWSER_ACCOUNTS.get(env.BROWSER_ACCOUNTS.idFromName(owner));
+ const headers={'Content-Type':'application/json'};if(token)headers.Authorization='Bearer '+token;
+ const res=await stub.fetch(new Request('https://account.internal/mcp-grant/'+action,{method:'POST',headers,body:JSON.stringify({owner,...body})}));
+ if(!res.ok)throw Error('Grant rejected');return res.json();
+}
+export async function routeMcpOAuth(request,env){
+ const url=new URL(request.url);
+ if(url.origin!==origin||env.BROWSER_ACCOUNTS_ENABLED!=='true'||env.BROWSER_MCP_ENABLED!=='true'||env.BROWSER_MCP_OAUTH_ENABLED!=='true')return json({error:'not_found'},404);
+ try{
+  const clients=configuredMcpClients(env);
+  if(!clients.size||!env.BROWSER_ACCOUNTS||! /^[a-f0-9]{64}$/.test(env.BROWSER_SESSION_SECRET||''))return json({error:'temporarily_unavailable'},503);
+  if(request.method==='GET'&&!url.search&&url.pathname===MCP_METADATA_PATH)return json({resource:MCP_RESOURCE,authorization_servers:[origin],scopes_supported:MCP_SCOPES,bearer_methods_supported:['header']});
+  if(request.method==='GET'&&!url.search&&url.pathname===MCP_AUTH_METADATA_PATH)return json({issuer:origin,authorization_endpoint:origin+base+'/authorize',token_endpoint:origin+base+'/token',response_types_supported:['code'],grant_types_supported:['authorization_code'],token_endpoint_auth_methods_supported:['none'],code_challenge_methods_supported:['S256'],scopes_supported:MCP_SCOPES});
+  if(url.pathname===base+'/authorize'){
+   if(!['GET','POST'].includes(request.method))return json({error:'invalid_request'},405);
+   if(request.method==='POST'&&(request.headers.get('origin')!==origin||url.search))return json({error:'invalid_request'},400);
+   const params=request.method==='GET'?url.searchParams:await form(request),grant=authorization(params,clients);
+   const session=readLoginCookie(request,'__Host-micirql-session');
+   const auth=createBrowserAuth({sessionSecret:env.BROWSER_SESSION_SECRET});
+   const identity=session?await auth.authenticate(new Request(origin,{headers:{Authorization:'Bearer '+session}})):null;
+   if(identity?.kind!=='session')return html('<h1>Sign in required</h1><p><a href="/api/browser/login">Sign in to MiCirql</a>, then restart the connection from your AI client.</p>',401);
+   if(request.method==='GET'){
+    const fields=['client_id','redirect_uri','resource','state','code_challenge','scope','response_type','code_challenge_method'].map(k=>'<input type="hidden" name="'+k+'" value="'+esc(params.get(k))+'">').join('');
+    return html('<h1>Connect an AI assistant</h1><p>Client: '+esc(grant.clientId)+'</p><p>Permissions: '+esc(grant.scopes.join(', '))+'</p><p>Callback: '+esc(grant.redirectUri)+'</p><p>No website evidence or remote browser execution is enabled.</p><form method="post" action="'+base+'/authorize">'+fields+'<button name="decision" value="allow">Allow connection</button><button name="decision" value="deny">Deny</button></form>');
+   }
+   const decision=one(params,'decision'),destination=new URL(grant.redirectUri);
+   destination.searchParams.set('state',grant.state);destination.searchParams.set('iss',origin);
+   if(decision==='deny')destination.searchParams.set('error','access_denied');
+   else if(decision==='allow'){
+    const {code}=await account(env,identity.owner,'issue',{grant},session);destination.searchParams.set('code',code);
+   }else throw Error('Invalid consent');
+   return new Response(null,{status:303,headers:{...safe,Location:destination.href}});
+  }
+  if(url.pathname===base+'/token'&&request.method==='POST'&&!url.search){
+   if(request.headers.has('authorization'))return json({error:'invalid_client'},400);
+   const p=await form(request);
+   if(one(p,'grant_type')!=='authorization_code')return json({error:'unsupported_grant_type'},400);
+   const code=one(p,'code'),parts=code.split('.');
+   if(parts.length!==3||parts[0]!=='c1'||!id(parts[1])||! /^[a-f0-9]{64}$/.test(parts[2]))throw Error('Invalid code');
+   return json(await account(env,parts[1],'redeem',{exchange:{code,clientId:one(p,'client_id'),redirectUri:one(p,'redirect_uri'),resource:one(p,'resource'),verifier:one(p,'code_verifier')}}));
+  }
+  return json({error:'not_found'},404);
+ }catch{return json({error:url.pathname===base+'/token'?'invalid_grant':'invalid_request'},400);}
+}
