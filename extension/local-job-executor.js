@@ -68,7 +68,24 @@ export function createOpenTabInspector({chromeApi=globalThis.chrome}={}){
      // Numeric, bounded structural observations only. No text, HTML, form values,
      // credentials, resource URLs or screenshots leave the page context.
      const count=selector=>Math.min(document.querySelectorAll(selector).length,10000);
-     return {headings:count('h1,h2,h3,h4,h5,h6'),h1:count('h1'),images:count('img'),
+     // Count label hints, not computed accessible names. Never return labels,
+     // field values, canonical URLs, robots contents or resource URLs.
+     const controls=Array.from(document.querySelectorAll('input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]),select,textarea')).slice(0,10000);
+     const noLabel=controls.filter(el=>!el.labels?.length&&!el.getAttribute('aria-label')?.trim()&&!el.getAttribute('aria-labelledby')?.trim()).length;
+     const nav=performance.getEntriesByType('navigation')[0];
+     const timing=key=>{
+      const n=nav?.[key];
+      return typeof n==='number'&&Number.isFinite(n)&&n>0&&n<=3600000?Math.round(n):null;
+     };
+     const advanced={version:2,titleLength:Math.min(document.title.trim().length,10000),
+      descriptionLength:Math.min((document.querySelector('meta[name="description"]')?.content||'').trim().length,10000),
+      canonicalLinks:count('link[rel~="canonical"]'),forms:count('form'),buttons:count('button,input[type="button"],input[type="submit"],input[type="reset"]'),
+      labelCandidates:controls.length,controlsWithoutLabelHint:noLabel,mainLandmarks:count('main,[role="main"]'),
+      languagePresent:!!document.documentElement.getAttribute('lang')?.trim(),
+      metaNoindex:Array.from(document.querySelectorAll('meta[name="robots" i],meta[name="googlebot" i]')).slice(0,10000).some(el=>/(?:^|[\s,])(?:noindex|none)(?:$|[\s,])/i.test(el.content||'')),
+      secureContext:window.isSecureContext===true,responseStartMs:timing('responseStart'),
+      domContentLoadedMs:timing('domContentLoadedEventEnd'),loadCompleteMs:timing('loadEventEnd')};
+     return {advanced,headings:count('h1,h2,h3,h4,h5,h6'),h1:count('h1'),images:count('img'),
       imagesMissingAlt:count('img:not([alt])'),links:count('a[href]'),
       hasTitle:!!document.title.trim(),hasDescription:!!document.querySelector('meta[name="description"]')?.content.trim(),
       hasViewport:!!document.querySelector('meta[name="viewport"]'),
