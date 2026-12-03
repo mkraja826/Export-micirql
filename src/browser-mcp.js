@@ -16,6 +16,7 @@ const currentTabTools=[
  {name:'request_current_tab_inspection',description:'Queue a request for the user to inspect an already-open matching public page and explicitly share structural measurements. Does not navigate or execute automatically.',inputSchema:schema({id:idSchema,url:{type:'string',maxLength:2048}},['id','url'])},
  {name:'get_current_tab_report',description:'Retrieve the explicitly shared partial report from this AI connection, including findings, measured criteria and evidence coverage. Choose JSON or Markdown. No overall website rating is implied.',inputSchema:schema({id:idSchema,format:{type:'string',enum:['json','markdown']}},['id'])}
 ];
+const multipageTool={name:'get_multipage_report',description:'Combine two to ten previously approved and shared distinct same-origin page reports from this AI connection. No navigation or site-wide rating.',inputSchema:schema({ids:{type:'array',items:idSchema,minItems:2,maxItems:10,uniqueItems:true}},['ids'])};
 const response=(data,status=200,extra={})=>Response.json(data,{status,headers:{'Cache-Control':'no-store',...extra}});
 const rpc=(id,result)=>response({jsonrpc:'2.0',id,result});
 const error=(id,code,message,status=200)=>response({jsonrpc:'2.0',id,error:{code,message}},status);
@@ -63,7 +64,7 @@ export async function routeBrowserMcp(request,env){
  const currentTabEnabled=oauth&&env.BROWSER_CURRENT_TAB_ENABLED==='true';
  const permitted=tools.filter(t=>!oauth||t.name!=='cancel_job'||identity.scopes.includes('browser:cancel'));
  if(currentTabEnabled&&identity.scopes.includes('browser:report')){
-  permitted.push(currentTabTools[1]);
+  permitted.push(currentTabTools[1],multipageTool);
   if(identity.scopes.includes('browser:inspect'))permitted.push(currentTabTools[0]);
  }
  if(msg.method==='tools/list')return rpc(id,{tools:permitted});
@@ -84,6 +85,10 @@ export async function routeBrowserMcp(request,env){
   if(name==='get_browser_status'){
    const {devices}=await call('pair/list',{});
    return rpc(id,content({activeCredentials:devices.length,onlineStatus:'not_verified',executionEnabled:false}));
+  }
+  if(name==='get_multipage_report'){
+   if(!Array.isArray(args.ids)||args.ids.length<2||args.ids.length>10||new Set(args.ids).size!==args.ids.length||args.ids.some(id=>typeof id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(id)))throw Error('Invalid sample');
+   return rpc(id,content(await call('current-tab/multipage',{ids:args.ids})));
   }
   if(typeof args.id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(args.id))throw Error('Invalid job ID');
   if(name==='request_current_tab_inspection'){
