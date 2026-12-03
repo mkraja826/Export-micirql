@@ -21,7 +21,30 @@ export function analyzeCurrentTab(input){
   ],notVerified:['Broken links','Forms','JavaScript errors','Network failures','Functional flows']},
   ...['ui-ux','performance','security','links','screenshots'].map(id=>({id,state:'not_verified',checks:[],notVerified:['No sufficient evidence for this assessment.']}))
  ];
+ if(e.advanced){
+  const a=e.advanced,section=id=>sections.find(s=>s.id===id);
+  section('seo').checks.push(
+   check('metadata-lengths','observed',{titleLength:a.titleLength,descriptionLength:a.descriptionLength},'Review relevance and presentation; character counts alone do not establish search quality.'),
+   check('canonical-count',a.canonicalLinks===1?'observed':'advisory',{canonicalLinks:a.canonicalLinks},'Review canonical intent and destination; absence is not automatically an error.'),
+   check('meta-noindex',a.metaNoindex?'advisory':'observed',{metaNoindex:a.metaNoindex},'Confirm whether observed meta robots directives match indexing intent; HTTP directives and crawler behavior are not tested.')
+  );
+  section('accessibility').checks.push(
+   check('document-language',a.languagePresent?'observed':'issue',{languagePresent:a.languagePresent},'Declare an appropriate document language; language validity is not tested.'),
+   check('form-label-hints',a.labelCandidates===0?'not_applicable':a.controlsWithoutLabelHint?'advisory':'observed',{controls:a.labelCandidates,withoutLabelHint:a.controlsWithoutLabelHint},'Inspect accessible names manually; label hints do not prove accessible names.')
+  );
+  section('qa').checks.push(check('form-inventory','observed',{forms:a.forms,buttons:a.buttons},'Test interactions and submissions separately; no interaction was performed.'));
+  const ux=section('ui-ux');ux.state='partial';ux.checks.push(check('main-landmark-count',a.mainLandmarks===1?'observed':'advisory',{mainLandmarks:a.mainLandmarks},'Review main content structure; this does not establish usability or conversion quality.'));
+  ux.notVerified=['Visual hierarchy','Task completion','Readability','Interaction quality','Conversion performance'];
+  const security=section('security');security.state='partial';security.checks.push(check('browser-secure-context',a.secureContext?'observed':'advisory',{secureContext:a.secureContext},'Review HTTPS and browser trust configuration; secure context is not a security audit.'));
+  security.notVerified=['TLS configuration','Response headers','Vulnerabilities','Authentication','Mixed content'];
+  const perf=section('performance');
+  const values={responseStartMs:a.responseStartMs,domContentLoadedMs:a.domContentLoadedMs,loadCompleteMs:a.loadCompleteMs};
+  if(Object.values(values).some(v=>v!==null)){
+   perf.state='partial';perf.checks.push(check('navigation-timings','observed',values,'Compare repeated controlled navigations; these timings describe only this loaded document.'));
+  }
+  perf.notVerified=['Core Web Vitals','Field performance','Resource waterfall','Repeatability','Server-only response latency'];
+ }
  const counts={observed:0,issue:0,advisory:0,not_applicable:0};
  for(const section of sections)for(const item of section.checks)counts[item.status]++;
- return {version:1,scope:'single-document-single-viewport',state:'partial',source:'customer-approved-browser-measurements',sections,counts,overallScore:null,scoreReason:'Insufficient evidence for an overall website quality score.',limitations:['Observations are point-in-time and device-reported, not independently authenticated page measurements.','Counts may be capped at 10000.','No website content, screenshots or network measurements were collected.']};
+ return {version:e.advanced?2:1,scope:'single-document-single-viewport',state:'partial',source:'customer-approved-browser-measurements',sections,counts,overallScore:null,scoreReason:'Insufficient evidence for an overall website quality score.',limitations:['Observations are point-in-time and device-reported, not independently authenticated page measurements.','Counts may be capped at 10000.',e.advanced?'No raw page content, screenshots, resource URLs or network waterfall were collected. Navigation timings are browser-reported snapshots.':'No website content, screenshots or network measurements were collected.']};
 }
