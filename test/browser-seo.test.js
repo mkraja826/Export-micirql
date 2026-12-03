@@ -726,7 +726,11 @@ test('MiCirql Tools offers a first-party extension download with explicit Chrome
  assert.ok(seo.includes('Load unpacked'));
  assert.ok(seo.includes('Chrome extension connected'));
  assert.ok(workflow.includes('Package downloadable Chrome extension'));
- assert.ok(workflow.includes('unzip -t public/extension/micirql-tools-extension.zip'));
+ assert.ok(workflow.includes('node scripts/package-extension.mjs public/extension/micirql-tools-extension.zip'));
+ const packager=readFileSync(new URL('../scripts/package-extension.mjs',import.meta.url),'utf8');
+ const verifier=readFileSync(new URL('../scripts/verify-extension-package.mjs',import.meta.url),'utf8');
+ assert.ok(packager.includes('scripts/verify-extension-package.mjs'));
+ assert.ok(verifier.includes("['-t',archive]"));
 });
 
 test('SEO discovery accepts the dedicated audit URL or Advanced Inspector URL without undefined demo state',()=>{
