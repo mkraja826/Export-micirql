@@ -1,3 +1,4 @@
+import {createBrowserAuth} from '../src/browser-auth.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {routeBrowserLogin} from '../src/browser-login-router.js';
@@ -62,4 +63,31 @@ test('signed-in customer can issue pairing codes; cross-origin and anonymous req
  const page=await invite.text();assert.match(page,/Paired devices \(0\/5\)/);assert.match(page,/value="[a-f0-9]{64}"/);
  assert.match(page,/Account ID/);
  assert.equal((await f.send('/device/revoke','POST',{origin,cookie:session,'content-type':'application/x-www-form-urlencoded'},'deviceId=unknown')).status,303);
+});
+
+test('report dashboard exports are authenticated, owner-bound and expire after 24 hours',async()=>{
+ const f=fixture();f.env.BROWSER_CURRENT_TAB_ENABLED='true';
+ const auth=createBrowserAuth({sessionSecret:f.env.BROWSER_SESSION_SECRET}),owner='accountA',now=Date.now();
+ const session=await auth.issueSession(owner),other=await auth.issueSession('accountB');
+ const cookie='__Host-micirql-session='+session.token,foreign='__Host-micirql-session='+other.token;
+ const {jobs}=await f.env.BROWSER_ACCOUNTS.get(owner).account(owner);
+ const url='https://example.com/',evidence={headings:4,h1:1,images:5,imagesMissingAlt:2,links:10,hasTitle:false,hasDescription:false,hasViewport:true,horizontalOverflow:true,viewportWidth:1440};
+ for(const [id,t] of [['report1',now-1000],['expired',now-86401000]]){
+  await jobs.createCurrentTab({owner,id,url,connectionId:'a'.repeat(32),now:t});
+  await jobs.completeCurrentTab(owner,id,{revision:0,url,evidence,shareApproved:true},t+1);
+ }
+ const dashboard=await f.send('','GET',{cookie});assert.equal(dashboard.status,200);
+ const page=await dashboard.text();assert.match(page,/Recent inspection reports/);assert.match(page,/report1/);assert.doesNotMatch(page,/id=expired/);
+ for(const [format,type] of [['print','text/html'],['html','text/html'],['csv','text/csv'],['json','application/json'],['markdown','text/markdown']]){
+  const path='/report?id=report1&format='+format;
+  assert.equal((await f.send(path)).status,401);
+  assert.equal((await f.send(path,'GET',{cookie:foreign})).status,404);
+  const res=await f.send(path,'GET',{cookie});assert.equal(res.status,200);
+  assert.ok(res.headers.get('content-type').startsWith(type));
+  assert.equal(res.headers.get('cache-control'),'no-store');
+  if(format==='print')assert.equal(res.headers.get('content-disposition'),null);else assert.match(res.headers.get('content-disposition'),/attachment/);
+  const body=await res.text();assert.ok(body.includes('example.com'));
+  assert.equal(body.includes(session.token),false);
+ }
+ assert.equal((await f.send('/report?id=expired&format=csv','GET',{cookie})).status,404);
 });
