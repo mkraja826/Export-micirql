@@ -11,7 +11,7 @@ export function readLoginCookie(request,name){
  const matches=(request.headers.get('cookie')||'').split(';').map(s=>s.trim()).filter(s=>s.startsWith(name+'='));
  return matches.length===1?matches[0].slice(name.length+1):null;
 }
-function html(body,status=200){return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MiCirql account</title><style>body{font:16px system-ui;background:#101827;color:#eef4ff;margin:0}main{max-width:420px;margin:10vh auto;padding:24px}button{display:block;width:100%;padding:14px;margin:12px 0;border:1px solid #63718a;border-radius:10px;background:#19263b;color:white;font:inherit;cursor:pointer}a{color:#a8c5ff}</style><main>'+body+'</main></html>',{status,headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});}
+function html(body,status=200){return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MiCirql account</title><style>body{font:16px system-ui;background:#101827;color:#eef4ff;margin:0}main{max-width:420px;margin:10vh auto;padding:24px}button{display:block;width:100%;padding:14px;margin:12px 0;border:1px solid #63718a;border-radius:10px;background:#19263b;color:white;font:inherit;cursor:pointer}a{color:#a8c5ff}input{box-sizing:border-box;width:100%;padding:10px;margin:8px 0;background:#19263b;color:white;border:1px solid #63718a;border-radius:6px}code{overflow-wrap:anywhere}li{margin-bottom:16px}</style><main>'+body+'</main></html>',{status,headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});}
 function redirect(location,cookies=[]){const h=new Headers({...headers,Location:location});for(const c of cookies)h.append('Set-Cookie',c);return new Response(null,{status:303,headers:h});}
 function provider(env,name,fetcher){
  if(name==='google')return createGoogleLogin({clientId:env.GOOGLE_CLIENT_ID,clientSecret:env.GOOGLE_CLIENT_SECRET,redirectUri:origin+base+'/callback',fetcher});
@@ -25,6 +25,19 @@ async function stateCall(env,state,action,body){
  if(!response.ok)throw Error('Login state unavailable');
  return response.json();
 }
+async function accountCall(env,identity,token,action,body={}){
+ const object=env.BROWSER_ACCOUNTS.get(env.BROWSER_ACCOUNTS.idFromName(identity.owner));
+ const response=await object.fetch(new Request('https://account.internal/api/browser/pair/'+action,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body)}));
+ if(!response.ok)throw Error('Account operation unavailable');
+ return response.json();
+}
+const escapeHtml=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function dashboard(env,identity,token,invitation){
+ const {devices}=await accountCall(env,identity,token,'list');
+ const rows=devices.map(d=>'<li><code>'+escapeHtml(d.deviceId)+'</code><p>Credential expires '+escapeHtml(new Date(d.expiresAt).toISOString())+'</p><form method="post" action="'+base+'/device/revoke"><input type="hidden" name="deviceId" value="'+escapeHtml(d.deviceId)+'"><button>Revoke device</button></form></li>').join('');
+ const invite=invitation?'<p>Copy your account ID and one-time code into the MiCirql extension. The code expires in five minutes. Do not share it.</p><label>Account ID <input readonly value="'+escapeHtml(identity.owner)+'"></label><label>Pairing code <input readonly value="'+escapeHtml(invitation.code)+'"></label>':'';
+ return html('<h1>MiCirql account</h1><p>You are signed in.</p><h2>Paired devices ('+devices.length+'/5)</h2><ul>'+(rows||'<li>No active device credentials.</li>')+'</ul><form method="post" action="'+base+'/device/issue"><button>Generate pairing code</button></form>'+invite+'<h2>Subscription and usage</h2><p>Not available yet.</p><form method="post" action="'+base+'/logout"><button>Sign out</button></form>');
+}
 export async function routeBrowserLogin(request,env,{fetcher=fetch}={}){
  const url=new URL(request.url);
  if(url.origin!==origin||env.BROWSER_ACCOUNTS_ENABLED!=='true')return html('<h1>Account login unavailable</h1>',404);
@@ -34,11 +47,25 @@ export async function routeBrowserLogin(request,env,{fetcher=fetch}={}){
   if(url.pathname===base&&request.method==='GET'&&!url.search){
    const token=readLoginCookie(request,sessionCookie);
    const identity=token?await auth.authenticate(new Request(origin,{headers:{Authorization:'Bearer '+token}})):null;
-   if(identity?.kind==='session')return html('<h1>MiCirql account</h1><p>You are signed in.</p><p>Browser pairing will be available after onboarding is enabled.</p><form method="post" action="'+base+'/logout"><button>Sign out</button></form>');
+   if(identity?.kind==='session')return dashboard(env,identity,token);
    const buttons=['google','github'].map(name=>{try{provider(env,name,fetcher);return '<form method="post" action="'+base+'/'+name+'/start"><button>Continue with '+(name==='google'?'Google':'GitHub')+'</button></form>';}catch{return '';}}).join('');
    return html('<h1>Welcome to MiCirql</h1><p>Sign in to your browser-powered website intelligence workspace.</p>'+(buttons||'<p>Sign-in providers are not configured.</p>'));
   }
   if(url.pathname===base+'/logout'&&request.method==='POST'&&request.headers.get('origin')===origin&&!url.search)return redirect(base,[cookie(sessionCookie,'',0),cookie(bindingCookie,'',0)]);
+  if([base+'/device/issue',base+'/device/revoke'].includes(url.pathname)&&request.method==='POST'&&!url.search&&request.headers.get('origin')===origin){
+   const token=readLoginCookie(request,sessionCookie);
+   const identity=token?await auth.authenticate(new Request(origin,{headers:{Authorization:'Bearer '+token}})):null;
+   if(identity?.kind!=='session')return html('<h1>Sign in required</h1>',401);
+   if(url.pathname.endsWith('/issue'))return dashboard(env,identity,token,await accountCall(env,identity,token,'issue'));
+   if(request.headers.get('content-type')?.split(';')[0]!=='application/x-www-form-urlencoded')throw Error('Invalid form');
+   const reader=request.body?.getReader();if(!reader)throw Error('Missing form');
+   let size=0;const chunks=[];
+   try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>1024){await reader.cancel();throw Error('Form too large');}chunks.push(value);}}finally{reader.releaseLock();}
+   const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+   const params=new URLSearchParams(new TextDecoder().decode(bytes));
+   if(params.getAll('deviceId').length!==1||!/^[A-Za-z0-9_-]{1,128}$/.test(params.get('deviceId')))throw Error('Invalid device');
+   await accountCall(env,identity,token,'revoke',{deviceId:params.get('deviceId')});return redirect(base);
+  }
   const start=/^\/api\/browser\/login\/(google|github)\/start$/.exec(url.pathname);
   if(start&&request.method==='POST'&&!url.search&&request.headers.get('origin')===origin){
    const login=provider(env,start[1],fetcher),attempt=await login.begin(),binding=random();
