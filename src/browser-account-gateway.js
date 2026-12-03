@@ -17,6 +17,7 @@ export function createAccountGateway({authenticate,resolveAccount,now=Date.now})
    const t=now();
    if(identity.kind==='session'){
     switch(path){
+     case '/api/browser/pair/list':return reply({devices:await account.pairing.list(t)});
      case '/api/browser/pair/issue':return reply(await account.pairing.issue(t));
      case '/api/browser/pair/revoke':await account.pairing.revoke(body.deviceId);return reply({ok:true});
      case '/api/browser/job/create':return reply(await account.jobs.create({owner:identity.owner,id:body.id,request:body.request,now:t}));
