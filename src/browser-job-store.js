@@ -77,6 +77,20 @@ export class BrowserJobStore {
   if(!job||job.owner!==owner||job.mode!=='current-tab-summary'||job.state!=='completed'||!job.summary||now-job.updatedAt>=this.retentionMs)return null;
   return {url:job.request.url,evidence:job.summary,observedAt:job.updatedAt};
  }
+ async getMultipageSources(owner,connectionId,ids,now){
+  if(typeof connectionId!=='string'||!/^[a-f0-9]{32}$/.test(connectionId)||!Number.isSafeInteger(now)||
+   !Array.isArray(ids)||ids.length<2||ids.length>10||new Set(ids).size!==ids.length)throw Error('Invalid sample');
+  const keys=ids.map(id=>this.key(owner,id));
+  return this.storage.transaction(async tx=>{
+   const sources=[];
+   for(const key of keys){
+    const job=await tx.get(key);
+    if(!job||job.owner!==owner||job.connectionId!==connectionId||job.mode!=='current-tab-summary'||job.state!=='completed'||!job.summary||now<job.updatedAt||now-job.updatedAt>=this.retentionMs)throw Error('Sample unavailable');
+    sources.push({url:job.request.url,evidence:job.summary,observedAt:job.updatedAt});
+   }
+   return sources;
+  });
+ }
  async get(owner,id){return this.storage.transaction(tx=>tx.get(this.key(owner,id)));}
  async update(owner,id,event){
   const key=this.key(owner,id);
