@@ -97,7 +97,7 @@ export class BrowserAccountStorage {
    return new Response(null,{status:404});
   }
   const auth=createBrowserAuth({sessionSecret:this.env.BROWSER_SESSION_SECRET});
-  return createAccountGateway({authenticate:auth.authenticate,resolveAccount:owner=>this.account(owner),currentTabEnabled:this.env.BROWSER_CURRENT_TAB_ENABLED==='true'})(request);
+  return createAccountGateway({authenticate:auth.authenticate,resolveAccount:owner=>this.account(owner),currentTabEnabled:this.env.BROWSER_CURRENT_TAB_ENABLED==='true',usageEnabled:this.env.BROWSER_USAGE_ENABLED==='true'})(request);
  }
  async alarm(){
   // Only OAuth attempt records are expired here; account data is never deleted.
