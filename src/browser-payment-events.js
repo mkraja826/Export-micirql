@@ -41,14 +41,19 @@ export class PaymentEventQueue{
   });
  }
  // A completed queue record does NOT itself grant access or prove payment.
- async finish(digest,fence,outcome,now){
+ async finish(digest,fence,outcome,now,sample=null){
   if(!time(now)||!['reconciled','retry','manual_review'].includes(outcome)||typeof fence!=='string')throw Error('Invalid reconciliation outcome');
+  if(sample!==null){
+   const fields=['mode','subscriptionId','priceId','entitlementAuthorized','state','invoiceId','paymentId','amount','currency','periodStart','periodEnd','disputeStatus'];
+   if(outcome!=='reconciled'||Object.keys(sample).length!==fields.length||fields.some(k=>!Object.hasOwn(sample,k))||sample.mode!=='test'||sample.state!=='verified_sample'||sample.entitlementAuthorized!==false||sample.disputeStatus!=='not_verified'||![sample.subscriptionId,sample.priceId,sample.invoiceId,sample.paymentId].every(id)||!Number.isSafeInteger(sample.amount)||sample.amount<1||!['INR','USD'].includes(sample.currency)||!time(sample.periodStart)||!time(sample.periodEnd)||sample.periodStart>now||sample.periodEnd<=now)throw Error('Invalid sandbox evidence');
+  }
   const key=keyFor(digest);
   return this.storage.transaction(async tx=>{
    const r=await tx.get(key);
    if(r?.state!=='running'||r.fence!==fence||now>=r.leaseUntil||now<r.leaseUntil-this.leaseMs)throw Error('Stale reconciliation lease');
    const state=outcome==='reconciled'?'completed':outcome==='manual_review'||r.attempts>=5?'manual_review':'pending';
    const next={...r,state,fence:null,leaseUntil:null,availableAt:now+(state==='pending'?Math.min(3600000,1000*2**r.attempts):0),updatedAt:now};
+   if(sample!==null){if(r.subscriptionId!==sample.subscriptionId)throw Error('Sample subscription mismatch');next.sandboxEvidence={...sample};}
    await tx.put(key,next);return {state};
   });
  }
