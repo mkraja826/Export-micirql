@@ -17,3 +17,13 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
       - run: node scripts/commercial-extension-acceptance.mjs
+      - name: Validate isolated staging Worker (no deployment)
+        run: npx wrangler deploy --config wrangler.staging.jsonc --dry-run --outdir dist-staging-worker
+      - name: Build staging-only extension package
+        run: node scripts/package-staging-extension.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: micirql-staging-extension
+          path: dist/micirql-staging-extension.zip
+          if-no-files-found: error
+          retention-days: 7
