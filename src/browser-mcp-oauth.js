@@ -45,7 +45,7 @@ export async function routeMcpOAuth(request,env){
   const clients=configuredMcpClients(env);
   if(!clients.size||!env.BROWSER_ACCOUNTS||! /^[a-f0-9]{64}$/.test(env.BROWSER_SESSION_SECRET||''))return json({error:'temporarily_unavailable'},503);
   if(request.method==='GET'&&!url.search&&url.pathname===MCP_METADATA_PATH)return json({resource:MCP_RESOURCE,authorization_servers:[origin],scopes_supported:MCP_SCOPES,bearer_methods_supported:['header']});
-  if(request.method==='GET'&&!url.search&&url.pathname===MCP_AUTH_METADATA_PATH)return json({issuer:origin,authorization_endpoint:origin+base+'/authorize',token_endpoint:origin+base+'/token',response_types_supported:['code'],grant_types_supported:['authorization_code'],token_endpoint_auth_methods_supported:['none'],code_challenge_methods_supported:['S256'],scopes_supported:MCP_SCOPES});
+  if(request.method==='GET'&&!url.search&&url.pathname===MCP_AUTH_METADATA_PATH)return json({issuer:origin,authorization_endpoint:origin+base+'/authorize',token_endpoint:origin+base+'/token',response_types_supported:['code'],grant_types_supported:['authorization_code','refresh_token'],token_endpoint_auth_methods_supported:['none'],code_challenge_methods_supported:['S256'],scopes_supported:MCP_SCOPES});
   if(url.pathname===base+'/authorize'){
    if(!['GET','POST'].includes(request.method))return json({error:'invalid_request'},405);
    if(request.method==='POST'&&(request.headers.get('origin')!==origin||url.search))return json({error:'invalid_request'},400);
@@ -69,6 +69,12 @@ export async function routeMcpOAuth(request,env){
   if(url.pathname===base+'/token'&&request.method==='POST'&&!url.search){
    if(request.headers.has('authorization'))return json({error:'invalid_client'},400);
    const p=await form(request);
+   if(one(p,'grant_type')==='refresh_token'){
+    const refreshToken=one(p,'refresh_token'),parts=refreshToken.split('.');
+    if(parts.length!==4||parts[0]!=='r1'||!id(parts[1])||!/^[a-f0-9]{32}$/.test(parts[2])||!/^[a-f0-9]{64}$/.test(parts[3]))throw Error('Invalid refresh');
+    if(p.has('scope'))throw Error('Scope changes require new consent');
+    return json(await account(env,parts[1],'refresh',{refresh:{refreshToken,clientId:one(p,'client_id'),resource:one(p,'resource')}}));
+   }
    if(one(p,'grant_type')!=='authorization_code')return json({error:'unsupported_grant_type'},400);
    const code=one(p,'code'),parts=code.split('.');
    if(parts.length!==3||parts[0]!=='c1'||!id(parts[1])||! /^[a-f0-9]{64}$/.test(parts[2]))throw Error('Invalid code');
