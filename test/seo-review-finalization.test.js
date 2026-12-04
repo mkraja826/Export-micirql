@@ -4,6 +4,7 @@ import {mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {createSeoReviewQueue} from '../src/seo-review-queue.js';
 import {finalizeSeoReviewDraft} from '../src/seo-review-finalization.js';
 import {evaluateSeoDetectionAccuracy} from '../src/seo-accuracy-evaluation.js';
@@ -98,14 +99,14 @@ test('review finalization CLI prevents input overwrite and writes evaluator-read
   const source=join(dir,'original.json'),edit=join(dir,'reviewed.json'),out=join(dir,'labels.json');
   writeFileSync(source,JSON.stringify(original));writeFileSync(edit,JSON.stringify(reviewed));
   const cli=new URL('../scripts/finalize-seo-review.mjs',import.meta.url);
-  const run=spawnSync(process.execPath,[cli.pathname,'--original',source,'--reviewed',edit,'--output',out],
+  const run=spawnSync(process.execPath,[fileURLToPath(cli),'--original',source,'--reviewed',edit,'--output',out],
    {encoding:'utf8',timeout:10000});
   assert.equal(run.status,0,run.stderr);
   const result=JSON.parse(readFileSync(out,'utf8'));
   assert.equal(result.labels.length,original.labels.length);
   assert.equal(result.provenance.reviewedCaseCount,2);
   assert.match(run.stdout,/self-reported|self.reported/i);
-  const overwrite=spawnSync(process.execPath,[cli.pathname,'--original',source,'--reviewed',edit,'--output',source],
+  const overwrite=spawnSync(process.execPath,[fileURLToPath(cli),'--original',source,'--reviewed',edit,'--output',source],
    {encoding:'utf8',timeout:10000});
   assert.equal(overwrite.status,1);
   assert.match(overwrite.stderr,/must be separate/);

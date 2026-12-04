@@ -1,0 +1,38 @@
+name: Commercial extension acceptance
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  chromium-commercial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/commercial-extension-acceptance.mjs
+      - name: Verify real browser login and MCP consent form origins
+        run: node scripts/auth-form-browser-acceptance.mjs
+      - name: Verify provider exchange in the actual Workers runtime
+        run: node scripts/provider-worker-acceptance.mjs
+      - name: Validate isolated staging Worker (no deployment)
+        run: npx wrangler deploy --config wrangler.staging.jsonc --dry-run --outdir dist-staging-worker
+      - name: Build staging-only extension package
+        run: node scripts/package-staging-extension.mjs
+      - name: Generate disabled staging release manifest
+        run: node scripts/staging-release-manifest.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: micirql-staging-extension
+          path: |
+            dist/micirql-staging-extension.zip
+            dist/staging-release-manifest.json
+            dist-staging-worker/
+          if-no-files-found: error
+          retention-days: 7

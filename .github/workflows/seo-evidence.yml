@@ -22,7 +22,7 @@ jobs:
           node-version: '22'
       - name: Install project and browser
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
       - name: Collect a real SEO Studio browser audit (informational; never ground truth)
         id: collect

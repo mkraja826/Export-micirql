@@ -1,3 +1,8 @@
+import {routeMcpOAuth,MCP_METADATA_PATH,MCP_AUTH_METADATA_PATH} from './browser-mcp-oauth.js';
+import {routeBrowserMcp} from './browser-mcp.js';
+import {routeBrowserLogin} from './browser-login-router.js';
+import {routeBrowserAccount} from './browser-account-router.js';
+export {BrowserAccountStorage} from './browser-account-storage.js';
 import {readJsonLimited,PayloadTooLargeError} from './request-limits.js';
 import {inspectSeoHtml} from './seo-inspector.js';
 import {inspectQaHtml} from './qa-inspector.js';
@@ -93,8 +98,9 @@ async function mcp(request,env){
 async function exportHandler(request,env){
   const incoming=new URL(request.url);
   const path=incoming.pathname;
+  if(path===MCP_METADATA_PATH||path===MCP_AUTH_METADATA_PATH||path.startsWith('/oauth/micirql/'))return routeMcpOAuth(request,env);
   // Legacy website URLs move permanently; keep API and MCP routes compatible.
-  if(['GET','HEAD'].includes(request.method)&&incoming.hostname==='export.micirql.com'&&!path.startsWith('/api/')&&path!=='/mcp'){
+  if(['GET','HEAD'].includes(request.method)&&incoming.hostname==='export.micirql.com'&&!path.startsWith('/api/')&&path!=='/mcp'&&path!=='/mcp/browser'){
     const destination=new URL(incoming);
     destination.hostname='tools.micirql.com';
     if(path==='/'||path==='/index.html')destination.pathname='/tools/screenshots/';
@@ -105,6 +111,9 @@ async function exportHandler(request,env){
     destination.pathname=path==='/'?'/tools/index.html':'/index.html';
     return env.ASSETS.fetch(new Request(destination.toString(),request));
   }
+  if(path==='/api/browser/login'||path.startsWith('/api/browser/login/'))return routeBrowserLogin(request,env);
+  if(path.startsWith('/api/browser/'))return routeBrowserAccount(request,env);
+  if(path==='/mcp/browser')return routeBrowserMcp(request,env);
   if(path==='/mcp')return mcp(request,env);
   if(path==='/api/health')return json({ok:true,service:'MiCirql Tools',presets:PRESETS.length,browserConfigured:!!env.BROWSER});
   if(path==='/api/ui/html'&&request.method==='POST'){

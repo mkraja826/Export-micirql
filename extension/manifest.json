@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MiCirql Tools — Website Capture",
-  "version": "0.3.23",
+  "version": "0.3.24",
   "description": "Browser-local screenshots, SEO audits, and read-only QA layout, navigation, link and sitemap evidence for public websites.",
   "permissions": [
     "debugger",
@@ -23,7 +23,8 @@
     "default_popup": "popup.html"
   },
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background.js",
+    "type": "module"
   },
   "content_scripts": [
     {
@@ -34,7 +35,13 @@
       "js": [
         "bridge.js"
       ],
-      "run_at": "document_start"
+      "run_at": "document_start",
+      "exclude_matches": [
+        "https://tools.micirql.com/api/*",
+        "https://tools.micirql.com/oauth/*",
+        "https://tools.micirql.com/mcp*",
+        "https://tools.micirql.com/.well-known/*"
+      ]
     }
   ]
 }

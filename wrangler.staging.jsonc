@@ -1,0 +1,45 @@
+{
+  "name": "export-micirql-staging",
+  "main": "src/browser-staging-worker.js",
+  "compatibility_date": "2026-10-15",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true
+  },
+  "routes": [
+    {
+      "pattern": "beta.micirql.com",
+      "custom_domain": true
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "BROWSER_ACCOUNTS",
+        "class_name": "BrowserAccountStorage"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "browser-accounts-v1",
+      "new_sqlite_classes": [
+        "BrowserAccountStorage"
+      ]
+    }
+  ],
+  "vars": {
+    "BROWSER_ENVIRONMENT": "staging",
+    "BROWSER_ACCOUNTS_ENABLED": "false",
+    "BROWSER_MCP_ENABLED": "false",
+    "BROWSER_MCP_OAUTH_ENABLED": "false",
+    "BROWSER_MCP_DCR_ENABLED": "false",
+    "BROWSER_CURRENT_TAB_ENABLED": "false",
+    "BROWSER_USAGE_ENABLED": "false",
+    "BROWSER_INFRASTRUCTURE_GUARD_ENABLED": "false",
+    "BROWSER_SESSION_SECURITY_ENABLED": "false",
+    "BROWSER_PRIVATE_BETA_ENABLED": "true",
+    "BROWSER_PRIVATE_BETA_OWNERS": "[]"
+  }
+}

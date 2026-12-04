@@ -96,7 +96,7 @@ function makeElement(tag='div'){
   }};
 }
 function makeRenderer(){
- const source=readFileSync(new URL('../public/tools/qa/app.js',import.meta.url),'utf8').replace(/^import .*\n/gm,'');
+ const source=readFileSync(new URL('../public/tools/qa/app.js',import.meta.url),'utf8').replace(/^import .*\r?\n/gm,'');
  const elements=new Map(),handlers=new Map();
  const document={
   getElementById(id){if(!elements.has(id))elements.set(id,makeElement());return elements.get(id)},

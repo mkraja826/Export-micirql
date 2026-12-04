@@ -1,3 +1,9 @@
+import {createApprovalBroker} from './job-approval.js';
+import {createInspectionAdapters} from './inspection-adapters.js';
+import {createLocalExecutor} from './local-job-executor.js';
+import {createJobClient} from './job-client.js';
+import {openReportStore} from './local-report-store.js';
+const commercialApproval=createApprovalBroker();
 const PRESETS={375:812,768:1024,1440:900};
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 let captureBusy=false;
@@ -315,7 +321,8 @@ async function readWebsiteHtml(url){
  }finally{if(observe)chrome.webRequest.onHeadersReceived.removeListener(onHeaders);if(observeNavigation)chrome.webNavigation.onErrorOccurred.removeListener(onNavigationError);try{await chrome.tabs.remove(tab.id)}catch{}}
 }
 // Browser-observed, read-only layout QA: no clicking, form submission or input values.
-async function readQaLayout(rawUrl){
+async function readQaLayout(rawUrl,selectedWidths=[375,768,1440]){
+ if(!Array.isArray(selectedWidths)||!selectedWidths.length||selectedWidths.length>3||new Set(selectedWidths).size!==selectedWidths.length||selectedWidths.some(w=>![375,768,1440].includes(w)))throw Error('Invalid QA viewport scope');
  const parsed=new URL(rawUrl);
  if(!['http:','https:'].includes(parsed.protocol)||parsed.username||parsed.password)throw Error('Invalid public website URL');
  const tab=await chrome.tabs.create({url:parsed.href,active:false});
@@ -327,7 +334,7 @@ async function readQaLayout(rawUrl){
   const finalUrl=new URL(loaded.url||'');
   if(!['http:','https:'].includes(finalUrl.protocol)||finalUrl.origin!==parsed.origin)throw Error('QA layout page redirected outside the selected website');
   await chrome.debugger.attach(target,'1.3');attached=true;
-  const widths=[375,768,1440],observations=[];
+  const widths=selectedWidths,observations=[];
   for(const width of widths){
    try{
     await cdp(target,'Emulation.setDeviceMetricsOverride',{width,height:PRESETS[width],deviceScaleFactor:1,mobile:width===375});
@@ -610,6 +617,12 @@ async function readPerformanceObservation(rawUrl){
 }
 chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
  if(sender.id!==chrome.runtime.id)return false;
+ if(['COMMERCIAL_APPROVAL_INSPECT','COMMERCIAL_APPROVAL_DECIDE'].includes(message?.type)){
+  if(sender.tab||sender.url!==chrome.runtime.getURL('popup.html'))return false;
+  if(message.type==='COMMERCIAL_APPROVAL_INSPECT')sendResponse({approval:commercialApproval.inspect()});
+  else sendResponse({ok:commercialApproval.decide(message.id,message.allowed)});
+  return false;
+ }
  // The first-party site bridge can request page inspection; reject other web-tab senders.
  const trustedOrigins=new Set(['https://tools.micirql.com','https://export.micirql.com']);
  if(sender.tab){let senderOrigin;try{senderOrigin=new URL(sender.url||sender.tab.url).origin}catch{return false}if(!trustedOrigins.has(senderOrigin))return false;}
@@ -661,3 +674,26 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
  capture(message.url,message.widths,message.format,message.subpage,!!message.returnImages,message.pages,!!message.zip).then(sendResponse).catch(async error=>{await chrome.storage.local.set({captureProgress:{state:'error',percent:0,message:error.message||'Capture failed'}});sendResponse({ok:false,error:error.message||'Capture failed'})}).finally(()=>{captureBusy=false});
  return true;
 });
+
+
+// Internal collector bindings for the commercial executor. No new message routes.
+// Remote execution remains disabled until approval and network policy are wired.
+function commercialInspectionHandlers(){
+ const guarded=(busy,setBusy,fn)=>async({url,widths,signal})=>{
+  if(signal?.aborted||busy())throw Error('Collector unavailable');
+  setBusy(true);try{const result=await fn(url,widths);if(signal?.aborted)throw Error('Cancelled');return result;}finally{setBusy(false);}
+ };
+ return new Map([
+ ['READ_SEO_HTML',guarded(()=>seoBusy,v=>{seoBusy=v},readWebsiteHtml)],
+ ['READ_QA_LAYOUT',guarded(()=>qaLayoutBusy,v=>{qaLayoutBusy=v},readQaLayout)],
+ ['READ_PERFORMANCE_OBSERVATION',guarded(()=>performanceBusy,v=>{performanceBusy=v},readPerformanceObservation)],
+ ['READ_SEO_ROBOTS',async({url})=>readRobotsTxt(url)],
+ ['READ_SECURITY_HEADERS',async({url})=>readSecurityHeaders(url)],
+ ['READ_LINK_SITEMAP',async({url})=>readSitemapEvidence(url)]
+ ]);
+}
+
+// Internal factory only. No remote execution entry point until network policy and identity are integrated.
+function createCommercialExecutor({origin,deviceId,token,owner}){
+ return createLocalExecutor({client:createJobClient({origin,owner,deviceId,token}),store:openReportStore(),owner,adapters:createInspectionAdapters({handlers:commercialInspectionHandlers()}),approve:(scope,signal)=>commercialApproval.approve(scope,signal)});
+}

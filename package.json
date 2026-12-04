@@ -13,9 +13,13 @@
   "dependencies": {
     "express": "^4.21.2",
     "playwright": "^1.58.2",
-    "archiver": "^7.0.1"
+    "archiver": "8.0.0"
   },
   "devDependencies": {
     "wrangler": "^4.45.0"
+  },
+  "overrides": {
+    "ws": "8.23.0",
+    "minimatch": "11.0.8"
   }
 }
