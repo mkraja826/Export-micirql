@@ -20,7 +20,9 @@ export function createGithubLogin({clientId,clientSecret,redirectUri=callback,fe
  }
  async function json(url,options,phase){
   let response;
-  try{response=await fetcher(url,{...options,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});}catch{throw new GithubLoginError(phase+'_request');}
+  // Workers at the configured compatibility date reject redirect:'error'.
+  // manual prevents following redirects; the status check rejects all 3xx.
+  try{response=await fetcher(url,{...options,redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(10000)});}catch{throw new GithubLoginError(phase+'_request');}
   if(!response.ok)throw new GithubLoginError(phase+'_http');
   try{return await readJsonLimited(response,32768);}catch{throw new GithubLoginError(phase+'_json');}
  }

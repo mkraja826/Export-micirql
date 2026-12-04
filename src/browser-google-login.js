@@ -21,7 +21,9 @@ export function createGoogleLogin({clientId,clientSecret,redirectUri,fetcher=fet
   return {provider:'google',authorizationUrl:url.href,state,verifier,expiresAt};
  }
  async function requestJson(url,options){
-  const response=await fetcher(url,{...options,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});
+  // Do not follow redirects. Workers support manual at this compatibility date;
+  // the response status check below rejects redirects before reading any body.
+  const response=await fetcher(url,{...options,redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(10000)});
   if(!response.ok)throw Error('Google identity request failed');
   return readJsonLimited(response,32768);
  }

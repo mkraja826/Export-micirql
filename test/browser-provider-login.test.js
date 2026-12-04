@@ -51,10 +51,21 @@ test('Google and GitHub exchange verified provider IDs, not email or username',a
   assert.equal(result.provider,provider);assert.ok(result.owner.startsWith(provider+'_'));
   assert.equal(calls.length,2);assert.equal(calls[0].options.body.get('code_verifier'),attempt.verifier);
   assert.equal(calls[1].options.headers.authorization,'Bearer test-token');
-  assert.equal(calls[1].options.redirect,'error');owners.push(result.owner);
+  assert.equal(calls[0].options.redirect,'manual');assert.equal(calls[1].options.redirect,'manual');owners.push(result.owner);
   await assert.rejects(login.exchange({code:'code',attempt:{...attempt,provider:'other'}}));
  }
  assert.notEqual(owners[0],owners[1]);
+});
+
+test('identity providers reject token redirects without following or requesting profiles',async()=>{
+ for(const [factory,config] of [[createGoogleLogin,googleConfig],[createGithubLogin,githubConfig]]){
+  let calls=0;
+  const login=factory({...config,fetcher:async(url,options)=>{
+   calls++;assert.equal(options.redirect,'manual');
+   return new Response(null,{status:302,headers:{Location:'https://untrusted.example/steal'}});
+  }});
+  await assert.rejects(login.exchange({code:'test-code',attempt:await login.begin()}));assert.equal(calls,1);
+ }
 });
 test('GitHub rejects excessive granted scopes before requesting identity',async()=>{
  let calls=0;const login=createGithubLogin({...githubConfig,fetcher:async()=>{calls++;return Response.json({access_token:'token',token_type:'bearer',scope:'repo,read:user'});}});
