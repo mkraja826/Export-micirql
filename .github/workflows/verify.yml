@@ -14,11 +14,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install locked test dependencies
+        run: npm ci --no-audit --no-fund
       - name: Run unit and Worker integration tests
         run: npm test
       - name: Install browser QA dependencies
         run: |
-          npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
       - name: Install PDF preflight and render tools
         run: sudo apt-get install -y -qq poppler-utils

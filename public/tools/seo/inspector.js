@@ -8,28 +8,59 @@ function attribute(tag,name){
  const re=new RegExp('(?:^|\\s)'+name+'\\s*=\\s*(?:"([^"]*)"|\\x27([^\\x27]*)\\x27|([^\\s>]+))','i');
  const m=tag.match(re);return m?decode(m[1]??m[2]??m[3]):'';
 }
+// Scan each matched region once. Repeated unclosed starts must not restart a
+// lazy whole-document regex at every tag (quadratic on hostile HTML).
+function pairedElements(html,names){
+ const opening=new RegExp('<('+names+')\\b([^<>]*)>','gi'),result=[];
+ let match;
+ while((match=opening.exec(html))){
+  const closing=new RegExp('</'+match[1]+'\\s*>','gi');closing.lastIndex=opening.lastIndex;
+  const end=closing.exec(html);
+  result.push({start:match.index,end:end?closing.lastIndex:html.length,tag:match[1],attributes:match[2],inner:html.slice(opening.lastIndex,end?end.index:html.length),closed:!!end});
+  if(!end)break;
+  opening.lastIndex=closing.lastIndex;
+ }
+ return result;
+}
+function stripElements(html,names){
+ let cursor=0,out='';
+ for(const item of pairedElements(html,names)){out+=html.slice(cursor,item.start)+' ';cursor=item.end;}
+ return out+html.slice(cursor);
+}
+function stripComments(html){
+ let cursor=0,out='',start;
+ while((start=html.indexOf('<!--',cursor))!==-1){
+  out+=html.slice(cursor,start)+' ';const end=html.indexOf('-->',start+4);
+  if(end===-1)return out;
+  cursor=end+3;
+ }
+ return out+html.slice(cursor);
+}
 export function inspectSeoHtml(html,url,options={}){
  if(typeof html!=='string'||html.length>1000000)throw Error('HTML must be a string under 1 MB');
  // Only inspect document elements, not escaped examples, source comments,
  // inert template markup or script/style contents. Keep real JSON-LD scripts
  // separately for structured-data checks.
- const activeHtml=html.replace(/<!--[\s\S]*?-->/g,' ')
-  .replace(/<(?:template|noscript|textarea|xmp)\b[^>]*>[\s\S]*?<\/(?:template|noscript|textarea|xmp)\s*>/gi,' ');
- const inspectableHtml=activeHtml.replace(/<(?:script|style)\b[^>]*>[\s\S]*?<\/(?:script|style)\s*>/gi,' ');
- const head=(inspectableHtml.match(/<head\b[^>]*>([\s\S]*?)<\/head\s*>/i)||[])[1]||inspectableHtml.slice(0,100000);
- const title=decode((head.match(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i)||[])[1]||'');
- const meta=[...head.matchAll(/<meta\b[^>]*>/gi)].map(m=>m[0]);
- const links=[...head.matchAll(/<link\b[^>]*>/gi)].map(m=>m[0]);
+ const uncommentedHtml=stripComments(html);
+ const unclosedInert=pairedElements(uncommentedHtml,'script|style|template|noscript|textarea|xmp').find(item=>!item.closed);
+ const activeHtml=stripElements(uncommentedHtml,'template|noscript|textarea|xmp');
+ const inspectableHtml=stripElements(activeHtml,'script|style');
+ const headElement=pairedElements(inspectableHtml,'head')[0];
+ const head=headElement?.closed?headElement.inner:inspectableHtml.slice(0,100000);
+ const titleElement=pairedElements(head,'title')[0];
+ const title=decode(titleElement?.closed?titleElement.inner:'');
+ const meta=[...head.matchAll(/<meta\b[^<>]*>/gi)].map(m=>m[0]);
+ const links=[...head.matchAll(/<link\b[^<>]*>/gi)].map(m=>m[0]);
  const findMeta=(key,value)=>{const tag=meta.find(t=>attribute(t,key).toLowerCase()===value);return tag?attribute(tag,'content'):''};
  const description=findMeta('name','description'),robots=findMeta('name','robots'),viewport=findMeta('name','viewport');
  const canonicalTags=links.filter(t=>attribute(t,'rel').toLowerCase().split(/\s+/).includes('canonical'));
  const canonicalTag=canonicalTags[0];
  const canonical=canonicalTag?attribute(canonicalTag,'href'):'';
- const htmlTag=(inspectableHtml.match(/<html\b[^>]*>/i)||[])[0]||'';
+ const htmlTag=(inspectableHtml.match(/<html\b[^<>]*>/i)||[])[0]||'';
  const lang=attribute(htmlTag,'lang'),h1Count=[...inspectableHtml.matchAll(/<h1(?:\s|>)/gi)].length;
  const ogTitle=findMeta('property','og:title'),ogDescription=findMeta('property','og:description'),ogImage=findMeta('property','og:image');
  const twitterCard=findMeta('name','twitter:card');
- const imageTags=[...inspectableHtml.matchAll(/<img\b[^>]*>/gi)].map(m=>m[0]);
+ const imageTags=[...inspectableHtml.matchAll(/<img\b[^<>]*>/gi)].map(m=>m[0]);
  const missingAltTags=imageTags.filter(tag=>{
   if(/\salt\s*=/i.test(tag))return false; // Explicit alt="" is allowed for decorative images.
   if(/^(?:presentation|none)$/i.test(attribute(tag,'role')))return false;
@@ -39,26 +70,27 @@ export function inspectSeoHtml(html,url,options={}){
   return true;
  });
  const imagesMissingAlt=missingAltTags.length;
- const structuredDataCount=[...activeHtml.matchAll(/<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>/gi)].length;
- const headingMatches=[...inspectableHtml.matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1\s*>/gi)];
- const emptyH1Matches=headingMatches.filter(m=>Number(m[1])===1&&!decode(m[2].replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,' ').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,' ').replace(/<[^>]*>/g,' ').replace(/\s+/g,' '))&&!/\b(?:aria-label|aria-labelledby)\s*=/i.test(m[0].split('>')[0]));
+ const structuredDataCount=[...activeHtml.matchAll(/<script\b[^<>]*type\s*=\s*["']application\/ld\+json["'][^<>]*>/gi)].length;
+ const headingMatches=pairedElements(inspectableHtml,'h[1-6]').filter(item=>item.closed).map(item=>[inspectableHtml.slice(item.start,item.end),item.tag.slice(1),item.inner]);
+ const emptyH1Matches=headingMatches.filter(m=>Number(m[1])===1&&!decode(m[2].replace(/<script\b[^<>]*>[\s\S]*?<\/script>/gi,' ').replace(/<style\b[^<>]*>[\s\S]*?<\/style>/gi,' ').replace(/<[^<>]*>/g,' ').replace(/\s+/g,' '))&&!/\b(?:aria-label|aria-labelledby)\s*=/i.test(m[0].split('>')[0]));
  const headingLevels=headingMatches.map(m=>Number(m[1]));
- const headingLabel=m=>decode(m[2].replace(/<[^>]*>/g,' ').replace(/\s+/g,' ')).slice(0,140);
+ const headingLabel=m=>decode(m[2].replace(/<[^<>]*>/g,' ').replace(/\s+/g,' ')).slice(0,140);
  const headingEvidence=[];
  for(let i=1;i<headingMatches.length;i++)if(headingLevels[i]>headingLevels[i-1]+1)
   headingEvidence.push({element:'heading',from:'H'+headingLevels[i-1],to:'H'+headingLevels[i],previousText:headingLabel(headingMatches[i-1]),currentText:headingLabel(headingMatches[i])});
 
  // Advisory only: low readable body text is not by itself proof of poor SEO.
  // Exclude boilerplate and non-visible source before measuring substantive text.
- const bodyHtml=(inspectableHtml.match(/<body\b[^>]*>([\s\S]*?)<\/body\s*>/i)||[])[1]||'';
- const contentHtml=bodyHtml.replace(/<(?:script|style|svg|nav|footer|header|aside|template|noscript)\b[^>]*>[\s\S]*?<\/(?:script|style|svg|nav|footer|header|aside|template|noscript)\s*>/gi,'');
- const contentText=decode(contentHtml.replace(/<!--[\s\S]*?-->/g,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' '));
+ const bodyElement=pairedElements(inspectableHtml,'body')[0];
+ const bodyHtml=bodyElement?.closed?bodyElement.inner:'';
+ const contentHtml=stripElements(bodyHtml,'script|style|svg|nav|footer|header|aside|template|noscript');
+ const contentText=decode(contentHtml.replace(/<!--[\s\S]*?-->/g,' ').replace(/<[^<>]+>/g,' ').replace(/\s+/g,' '));
  const contentWordCount=contentText?contentText.split(/\s+/).filter(Boolean).length:0;
  const contentHasTextBlock=/<(?:main|article|p)\b/i.test(contentHtml);
  const headingSkips=headingEvidence.length;
  const findings=[];
  const add=(code,severity,message,points=0,category='technical')=>findings.push({code,severity,message,points,category});
- const errorPage=/\b(?:cloudflare|connection timed out)\b/i.test(title)&&/\b(?:5(?:0[0-9]|2[0-9])|4(?:0[34]|2[9]))\b/.test(title)||/<title[^>]*>[^<]*(?:403 forbidden|404 not found|502 bad gateway|503 service unavailable|504 gateway timeout|522 connection timed out)[^<]*<\/title>/i.test(head)||/cf-error-code|cf-error-details|cloudflare-error-500s/i.test(inspectableHtml.slice(0,120000));
+ const errorPage=/\b(?:cloudflare|connection timed out)\b/i.test(title)&&/\b(?:5(?:0[0-9]|2[0-9])|4(?:0[34]|2[9]))\b/.test(title)||/<title[^<>]*>[^<]*(?:403 forbidden|404 not found|502 bad gateway|503 service unavailable|504 gateway timeout|522 connection timed out)[^<]*<\/title>/i.test(head)||/cf-error-code|cf-error-details|cloudflare-error-500s/i.test(inspectableHtml.slice(0,120000));
  const tail=html.trimEnd();
  // Detect clearly interrupted captures without assuming optional HTML closing tags are mandatory.
  const incompleteHtml=/<(?:[a-z][\w:-]*)(?:\s[^<>]*)?$/i.test(tail)||(tail.lastIndexOf('<!--')>tail.lastIndexOf('-->'))||(/<script\b/i.test(tail)&&tail.search(/<script\b/i)>-1&&tail.toLowerCase().lastIndexOf('<script')>tail.toLowerCase().lastIndexOf('</script'));
@@ -67,7 +99,8 @@ export function inspectSeoHtml(html,url,options={}){
  if(tail.lastIndexOf('<!--')>tail.lastIndexOf('-->'))incompleteReasons.push('Unclosed HTML comment');
  if(/<script\b/i.test(tail)&&tail.toLowerCase().lastIndexOf('<script')>tail.toLowerCase().lastIndexOf('</script'))incompleteReasons.push('Unclosed script element');
  if(options.partial===true)incompleteReasons.push('Capture reported incomplete HTML');
- const isPartial=options.partial===true||incompleteHtml;
+ if(unclosedInert&&unclosedInert.tag.toLowerCase()!=='script')incompleteReasons.push('Unclosed '+unclosedInert.tag.toLowerCase()+' element');
+ const isPartial=options.partial===true||incompleteHtml||!!unclosedInert;
  if(errorPage){
   return {url,title,description,robots,canonical,lang,viewport,h1Count,findings:[{code:'error_page',severity:'high',message:'The captured page appears to be an HTTP or Cloudflare error page. Audit the actual website instead.',points:0,category:'availability'}],scope:'static_html_only',scoringVersion:SEO_SCORING_VERSION,auditStatus:'invalid_error_page',score:null,maxScore:100,scoreLabel:'Not scored',partial:isPartial,scoreExplanation:'Error pages cannot receive a meaningful SEO score.'};
  }
@@ -88,7 +121,7 @@ export function inspectSeoHtml(html,url,options={}){
   if(emptyH1Matches.length)add('empty_h1','low',emptyH1Matches.length+' H1 heading(s) contain no readable text or accessible label. Add a meaningful primary heading.',0,'content');
   if(headingSkips)add('heading_hierarchy','info','Heading levels skip steps in '+headingSkips+' place(s); review readability and accessibility rather than treating this as a Google Search ranking penalty.',0,'content');
  }
- const titleTagCount=[...head.matchAll(/<title\b[^>]*>/gi)].length;
+ const titleTagCount=[...head.matchAll(/<title\b[^<>]*>/gi)].length;
  const descriptionTagCount=meta.filter(t=>attribute(t,'name').toLowerCase()==='description').length;
  if(titleTagCount>1)add('multiple_titles','medium',titleTagCount+' title tags found in the document head; use one unambiguous title.',6,'metadata');
  if(descriptionTagCount>1)add('multiple_descriptions','medium',descriptionTagCount+' meta description tags found; use one unambiguous description.',6,'metadata');
@@ -101,21 +134,21 @@ export function inspectSeoHtml(html,url,options={}){
  else{try{if(!['http:','https:'].includes(new URL(canonical,url).protocol))add('canonical_invalid','medium','Canonical URL is invalid.',7,'indexability')}catch{add('canonical_invalid','medium','Canonical URL is invalid.',7,'indexability')}}
  if(!lang)add('missing_language','info','Declare the document language for accessibility and browser behavior. Google Search detects language from page content rather than the HTML lang attribute.',0,'technical');
  if(!viewport)add('missing_viewport','medium','Add a mobile viewport meta tag.',8,'technical');
- const robotsTags=[...inspectableHtml.matchAll(/<meta\b[^>]*>/gi)].map(m=>m[0]);
+ const robotsTags=[...inspectableHtml.matchAll(/<meta\b[^<>]*>/gi)].map(m=>m[0]);
  if(robotsTags.some(tag=>['robots','googlebot'].includes(attribute(tag,'name').toLowerCase())&&metaNoindex(attribute(tag,'content'))))add('noindex','high','This page requests noindex for search crawlers; confirm it should be excluded from search.',25,'indexability');
  if(!ogTitle)add('missing_og_title','info','Consider an Open Graph title for social sharing and as an optional Google title-link source.',0,'social');
  if(!ogDescription)add('missing_og_description','info','Consider an Open Graph description for social sharing.',0,'social');
  if(!ogImage)add('missing_og_image','info','Consider an Open Graph image for social sharing.',0,'social');
  if(!twitterCard)add('missing_twitter_card','info','Consider adding a Twitter/X card tag.',0,'social');
  if(imagesMissingAlt)add('images_missing_alt','medium',imagesMissingAlt+' image(s) lack an alt attribute.',Math.min(10,imagesMissingAlt*2),'content');
- const anchorTags=[...inspectableHtml.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi)];
+ const anchorTags=pairedElements(inspectableHtml,'a').filter(item=>item.closed).map(item=>[inspectableHtml.slice(item.start,item.end),item.attributes,item.inner]);
  const linkIssues=[];
  for(const match of anchorTags){
   const tag='<a '+match[1]+'>';
   const href=attribute(tag,'href');
   const inner=match[2];
-  const label=decode(inner.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' '));
-  const accessible=label||attribute(tag,'aria-label')||attribute(tag,'title')||[...inner.matchAll(/<img\b[^>]*>/gi)].map(m=>attribute(m[0],'alt')).find(Boolean)||'';
+  const label=decode(inner.replace(/<script\b[^<>]*>[\s\S]*?<\/script>/gi,'').replace(/<style\b[^<>]*>[\s\S]*?<\/style>/gi,'').replace(/<[^<>]+>/g,' ').replace(/\s+/g,' '));
+  const accessible=label||attribute(tag,'aria-label')||attribute(tag,'title')||[...inner.matchAll(/<img\b[^<>]*>/gi)].map(m=>attribute(m[0],'alt')).find(Boolean)||'';
   if(!accessible&&!/aria-labelledby\s*=/i.test(tag)&&!/\b(?:sr-only|visually-hidden)\b/i.test(inner))linkIssues.push({code:'link_missing_name',href:href||'(no href)'});
   if(/^http:\/\//i.test(href))linkIssues.push({code:'link_http',href});
   if(/^javascript:/i.test(href))linkIssues.push({code:'link_javascript',href});
@@ -171,7 +204,7 @@ export function inspectSeoHtml(html,url,options={}){
  }else if(linkIssues.length)add('links_unverified','info','Partial HTML capture: link findings require complete-page verification.',0,'links');
  if(!structuredDataCount)add('no_structured_data','info','Consider relevant JSON-LD structured data where applicable.',0,'structured_data');
 
- const jsonLdScripts=[...activeHtml.matchAll(/<script\b(?=[^>]*\btype\s*=\s*["']application\/ld\+json["'])[^>]*>([\s\S]*?)<\/script\s*>/gi)];
+ const jsonLdScripts=pairedElements(activeHtml,'script').filter(item=>item.closed&&attribute('<script '+item.attributes+'>','type').toLowerCase()==='application/ld+json').map(item=>[null,item.inner]);
  let invalidJsonLd=0,untypedJsonLd=0;
  const hasSchemaType=value=>Array.isArray(value)?value.some(hasSchemaType):Boolean(value&&typeof value==='object'&&(value['@type']||(Array.isArray(value['@graph'])&&value['@graph'].some(hasSchemaType))));
  for(const script of jsonLdScripts){

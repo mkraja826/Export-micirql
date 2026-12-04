@@ -7,7 +7,7 @@ Build 51 all four checks passed (including staging dry-run and package creation)
 - Staging session signatures now use a distinct HMAC payload domain even if an operator accidentally reuses a production signing secret. Independent secrets and namespaces remain mandatory.
 - When staging accounts are enabled the Worker requires private admission, session security, infrastructure guard, MCP OAuth and usage limits. Legacy job/create, claim and update paths are blocked on staging; local current-tab evidence requires explicit consent.
 - Device credential validity is rechecked within the evidence acceptance transaction, along with existing recipient authorization and quota consumption. Revocation before that transaction rejects evidence; revocation after acceptance cannot retract previously disclosed data.
-- New dependency-audit workflow resolves the current npm dependency tree without lifecycle scripts, runs npm audit with high severity as its failure threshold, and retains the resolved lock and audit JSON. Findings and workflow status must be inspected before beta. A lockfile is not yet committed; resolving dependencies independently is not reproducible. Establish a reviewed committed lockfile and npm ci before a production release.
+- The dependency-audit workflow installs the committed lockfile without lifecycle scripts, runs npm audit with high severity as its failure threshold, and retains the resolved lock and audit JSON. The earlier missing-lockfile issue was subsequently remediated; current workflows use npm ci. Findings and exact candidate workflow status must still be inspected before beta.
 
 ## Remaining security gates
 
