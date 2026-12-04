@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createGoogleLogin} from '../src/browser-google-login.js';
-import {createGithubLogin} from '../src/browser-github-login.js';
+import {createGithubLogin,GithubLoginError} from '../src/browser-github-login.js';
 import {BrowserLoginState} from '../src/browser-login-state.js';
 function memory(){
  let data=new Map(),tail=Promise.resolve();
@@ -10,6 +10,24 @@ function memory(){
 const secret='test-only-secret-1234567890';
 const googleConfig={clientId:'example.apps.googleusercontent.com',clientSecret:secret,redirectUri:'https://tools.micirql.com/api/browser/login/callback'};
 const githubConfig={clientId:'example-client',clientSecret:secret};
+
+test('GitHub failures expose only fixed diagnostic categories',async()=>{
+ for(const [reply,reason] of [
+  [()=>{throw Error('private-upstream-secret');},'token_request'],
+  [()=>new Response('private-upstream-secret',{status:403}),'token_http'],
+  [()=>new Response('private-upstream-secret'),'token_json'],
+  [()=>Response.json({error:'private-upstream-secret'}),'token_rejected'],
+  [()=>Response.json(null),'token_invalid']
+ ]){
+  const login=createGithubLogin({...githubConfig,fetcher:async()=>reply()});
+  await assert.rejects(login.exchange({code:'private-code',attempt:await login.begin()}),error=>{
+   assert.ok(error instanceof GithubLoginError);assert.equal(error.reason,reason);
+   assert.doesNotMatch(error.stack,/private-upstream-secret|private-code/);return true;
+  });
+ }
+ const login=createGithubLogin({...githubConfig,fetcher:async(url,options)=>options.method==='POST'?Response.json({access_token:'private-token',token_type:'bearer',scope:'read:user'}):new Response('private-profile',{status:403})});
+ await assert.rejects(login.exchange({code:'private-code',attempt:await login.begin()}),error=>error.reason==='profile_http');
+});
 test('both providers use PKCE and minimal identity scopes',async()=>{
  for(const [factory,config,provider,scope] of [[createGoogleLogin,googleConfig,'google','openid'],[createGithubLogin,githubConfig,'github','read:user']]){
   const login=factory(config),attempt=await login.begin(),url=new URL(attempt.authorizationUrl);

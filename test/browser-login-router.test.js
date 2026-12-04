@@ -19,9 +19,21 @@ function fixture(){
  }};
  let requests=0;
  const fetcher=async(url,options)=>{requests++;return Response.json(options.method==='POST'?{access_token:'test-token',token_type:'bearer',scope:'read:user'}:url.includes('googleapis.com')?{sub:'123'}:{id:123});};
- const send=(path,method='GET',headers={},body)=>routeBrowserLogin(new Request(origin+base+path,{method,headers,body}),env,{fetcher});
- return {env,send,requests:()=>requests};
+ const failures=[];
+ const send=(path,method='GET',headers={},body)=>routeBrowserLogin(new Request(origin+base+path,{method,headers,body}),env,{fetcher,onFailure:event=>failures.push(event)});
+ return {env,send,requests:()=>requests,failures};
 }
+
+test('callback diagnostics identify failed boundary without secrets or exception text',async()=>{
+ const f=fixture();
+ await f.send('/github/callback?code=private-code&state=private-state');
+ assert.deepEqual(f.failures,[{event:'browser_login_failed',phase:'callback_validation'}]);
+ const start=await f.send('/github/start','POST',{origin});
+ const state=new URL(start.headers.get('location')).searchParams.get('state');
+ await f.send('/github/callback?code=private-code&state='+state,'GET',{cookie:'__Host-micirql-login='+'b'.repeat(43)});
+ assert.deepEqual(f.failures[1],{event:'browser_login_failed',phase:'state_consumption'});
+ assert.doesNotMatch(JSON.stringify(f.failures),/private|cookie|token|https/);
+});
 test('both providers complete callback and set HTTP-only session without exposing tokens',async()=>{
  for(const name of ['google','github']){
   const f=fixture(),page=await f.send('');assert.match(await page.text(),/Continue with Google/);

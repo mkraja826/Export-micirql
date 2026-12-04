@@ -7,7 +7,7 @@ import {registryCall,publicGuard} from './browser-infrastructure-guard.js';
 import {buildCurrentTabReport,renderCurrentTabMarkdown} from './browser-professional-report.js';
 import {renderCurrentTabHtml,renderCurrentTabCsv} from './browser-report-exports.js';
 import {createGoogleLogin} from './browser-google-login.js';
-import {createGithubLogin} from './browser-github-login.js';
+import {createGithubLogin,GithubLoginError} from './browser-github-login.js';
 import {createBrowserAuth} from './browser-auth.js';
 const base='/api/browser/login';
 const bindingCookie='__Host-micirql-login',sessionCookie='__Host-micirql-session';
@@ -87,12 +87,13 @@ async function dashboard(env,identity,token,invitation){
  const invite=invitation?'<p>Copy your account ID and one-time code into the MiCirql extension. The code expires in five minutes. Do not share it.</p><label>Account ID <input readonly value="'+escapeHtml(identity.owner)+'"></label><label>Pairing code <input readonly value="'+escapeHtml(invitation.code)+'"></label>':'';
  return html('<h1>MiCirql account</h1><p>You are signed in.</p><h2>Paired devices ('+devices.length+'/5)</h2><ul>'+(rows||'<li>No active device credentials.</li>')+'</ul><form method="post" action="'+base+'/device/issue"><button>Generate pairing code</button></form>'+invite+connections+reports+usage+'<form method="post" action="'+base+'/logout"><button>Sign out</button></form>');
 }
-export async function routeBrowserLogin(request,env,{fetcher=fetch}={}){
+export async function routeBrowserLogin(request,env,{fetcher=fetch,onFailure=event=>console.warn(JSON.stringify(event))}={}){
  const origin=browserOrigin(env),url=new URL(request.url);
  if(url.origin!==origin||env.BROWSER_ACCOUNTS_ENABLED!=='true')return html('<h1>Account login unavailable</h1>',404);
  if(!env.BROWSER_ACCOUNTS||!/^[a-f0-9]{64}$/.test(env.BROWSER_SESSION_SECRET||''))return html('<h1>Account service unavailable</h1>',503);
  const limited=await publicGuard(env,'login');if(limited)return limited;
  const auth=createBrowserAuth({sessionSecret:env.BROWSER_SESSION_SECRET,environment:env.BROWSER_ENVIRONMENT});
+ let callbackPhase;
  try{
   if(url.pathname===base+'/report'&&request.method==='GET'){
    if(env.BROWSER_CURRENT_TAB_ENABLED!=='true')return html('<h1>Reports unavailable</h1>',404);
@@ -157,20 +158,31 @@ export async function routeBrowserLogin(request,env,{fetcher=fetch}={}){
   }
   const name=url.pathname===base+'/callback'?'google':url.pathname===base+'/github/callback'?'github':null;
   if(name&&request.method==='GET'){
+   callbackPhase='callback_validation';
    if(url.searchParams.has('error'))throw Error('Provider denied login');
    if(url.searchParams.getAll('state').length!==1||url.searchParams.getAll('code').length!==1)throw Error('Invalid callback');
    const state=url.searchParams.get('state'),code=url.searchParams.get('code'),binding=readLoginCookie(request,bindingCookie);
    if(!valid(state)||!valid(binding)||!code||code.length>4096)throw Error('Invalid callback');
    const login=provider(env,name,fetcher);
+   callbackPhase='state_consumption';
    const attempt=await stateCall(env,state,'consume',{state,binding,provider:name});
    if(!attempt||attempt.provider!==name)throw Error('Login attempt unavailable');
+   callbackPhase='provider_exchange';
    const identity=await login.exchange({code,attempt});
    if(!betaAllows(env,identity.owner))return html('<h1>Private beta access unavailable</h1><p>This verified account is not enrolled in the test cohort.</p>',403);
+   callbackPhase='account_registration';
    await registryCall(env,'register',{owner:identity.owner});
+   callbackPhase='session_issuance';
    const session=await auth.issueSession(identity.owner);
+   callbackPhase='session_registration';
    if(securityEnabled(env))await sessionCall(env,identity.owner,session.token,'register');
    return redirect(securityEnabled(env)&&attempt.resume?attempt.resume:base,[cookie(bindingCookie,'',0),cookie(sessionCookie,session.token,900),cookie('__Host-micirql-resume','',0)]);
   }
   return html('<h1>Request not allowed</h1>',404);
- }catch{return html('<h1>Sign-in could not be completed</h1><p><a href="'+base+'">Return to sign in</a></p>',400);}
+ }catch(error){
+  // Fixed vocabulary only: never log URLs, exceptions, codes, cookies,
+  // identities, tokens or provider response bodies, even when upstream fails.
+  if(callbackPhase)try{onFailure({event:'browser_login_failed',phase:callbackPhase,...(error instanceof GithubLoginError?{reason:error.reason}:{})});}catch{}
+  return html('<h1>Sign-in could not be completed</h1><p><a href="'+base+'">Return to sign in</a></p>',400);
+ }
 }
