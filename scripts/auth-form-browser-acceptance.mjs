@@ -22,28 +22,43 @@ const params=new URLSearchParams({client_id:'client',redirect_uri:callback,resou
 const browser=await chromium.launch({headless:true});
 try{
  const context=await browser.newContext();
- const submissions=[];
- await context.route('**/*',async route=>{
-  const request=route.request(),url=new URL(request.url()),browserHeaders=await request.allHeaders();
-  assert.equal(url.origin,origin,'Unexpected external network request');
-  const actual=new Request(request.url(),{method:request.method(),headers:browserHeaders,...(request.method()==='POST'?{body:request.postData()||''}:{})});
-  const result=await (url.pathname.startsWith('/oauth/')?routeMcpOAuth(actual,env):routeBrowserLogin(actual,env));
-  if(request.method()==='POST'){
-   submissions.push({path:url.pathname,status:result.status,origin:browserHeaders.origin,referer:browserHeaders.referer});
-   // Stop at the provider/client redirect; no external OAuth call is made.
-   return route.fulfill({status:200,contentType:'text/html',body:'<h1>Fixture submission observed</h1>'});
-  }
-  await route.fulfill({status:result.status,headers:Object.fromEntries(result.headers),body:await result.text()});
+ context.setDefaultTimeout(8000);
+ const submissions=[],destinations=[];
+ const page=await context.newPage(),cdp=await context.newCDPSession(page);
+ let interceptionFailure;
+ // CDP interception covers redirected requests too; Playwright routes alone
+ // do not reliably intercept subsequent URLs in a redirect chain.
+ await cdp.send('Fetch.enable',{patterns:[{urlPattern:'*',requestStage:'Request'}]});
+ cdp.on('Fetch.requestPaused',async event=>{
+  try{
+   const request=event.request,url=new URL(request.url),browserHeaders=request.headers;
+   if(url.origin!==origin){
+    assert.ok(['https://github.com','https://accounts.google.com',new URL(callback).origin].includes(url.origin),'Unexpected external request: '+url.origin);
+    assert.equal(request.method,'GET');destinations.push({origin:url.origin,path:url.pathname});
+    await cdp.send('Fetch.fulfillRequest',{requestId:event.requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'text/html'}],body:Buffer.from('<h1>Fixture redirect destination</h1>').toString('base64')});return;
+   }
+   const actual=new Request(request.url,{method:request.method,headers:browserHeaders,...(request.method==='POST'?{body:request.postData||''}:{})});
+   const result=await (url.pathname.startsWith('/oauth/')?routeMcpOAuth(actual,env):routeBrowserLogin(actual,env));
+   if(request.method==='POST')submissions.push({path:url.pathname,status:result.status,origin:actual.headers.get('origin'),referer:actual.headers.get('referer')});
+   const responseHeaders=[...result.headers].filter(([name])=>name!=='set-cookie').map(([name,value])=>({name,value}));
+   for(const value of result.headers.getSetCookie())responseHeaders.push({name:'set-cookie',value});
+   await cdp.send('Fetch.fulfillRequest',{requestId:event.requestId,responseCode:result.status,responseHeaders,body:Buffer.from(await result.text()).toString('base64')});
+  }catch(error){interceptionFailure=error;await cdp.send('Fetch.failRequest',{requestId:event.requestId,errorReason:'BlockedByClient'}).catch(()=>{});}
  });
- const page=await context.newPage();
- await page.goto(origin+'/api/browser/login');
- await page.getByRole('button',{name:'Continue with GitHub',exact:true}).click();
- await page.getByRole('heading',{name:'Fixture submission observed'}).waitFor();
+ for(const provider of ['GitHub','Google']){
+  await page.goto(origin+'/api/browser/login');
+  await page.getByRole('button',{name:'Continue with '+provider,exact:true}).click();
+  await page.getByRole('heading',{name:'Fixture redirect destination'}).waitFor();
+ }
  await context.addCookies([{name:'__Host-micirql-session',value:token,url:origin,httpOnly:true,secure:true,sameSite:'Lax'}]);
- await page.goto(origin+'/oauth/micirql/authorize?'+params);
- await page.getByRole('button',{name:'Allow connection',exact:true}).click();
- await page.getByRole('heading',{name:'Fixture submission observed'}).waitFor();
- assert.equal(submissions.length,2);
+ for(const decision of ['Allow connection','Deny']){
+  await page.goto(origin+'/oauth/micirql/authorize?'+params);
+  await page.getByRole('button',{name:decision,exact:true}).click();
+  await page.getByRole('heading',{name:'Fixture redirect destination'}).waitFor();
+ }
+ if(interceptionFailure)throw interceptionFailure;
+ assert.equal(submissions.length,4);
+ assert.deepEqual(destinations,[{origin:'https://github.com',path:'/login/oauth/authorize'},{origin:'https://accounts.google.com',path:'/o/oauth2/v2/auth'},{origin:new URL(callback).origin,path:'/callback'},{origin:new URL(callback).origin,path:'/callback'}]);
  for(const submission of submissions){assert.equal(submission.status,303,submission.path);assert.equal(submission.origin,origin);assert.equal(submission.referer,origin+'/');}
  for(const badOrigin of [undefined,'null','https://other.example']){
   const login=await routeBrowserLogin(new Request(origin+'/api/browser/login/github/start',{method:'POST',headers:badOrigin===undefined?{}:{Origin:badOrigin}}),env);
@@ -51,5 +66,5 @@ try{
   const consent=await routeMcpOAuth(new Request(origin+'/oauth/micirql/authorize',{method:'POST',headers:{...(badOrigin===undefined?{}:{Origin:badOrigin}),'Content-Type':'application/x-www-form-urlencoded'},body:params}),env);
   assert.equal(consent.status,400);
  }
- console.log('Chromium auth forms passed: actual same-origin POST accepted for login and MCP consent; Referer excludes path/query; missing, null and foreign Origins rejected. Fixture storage only, no provider calls.');
+ console.log('Chromium auth forms passed: actual same-origin POST and cross-origin 303 navigation accepted for login and MCP consent; Referer excludes path/query; missing, null and foreign Origins rejected. Fixture storage only, no provider calls.');
 }finally{await browser.close();}

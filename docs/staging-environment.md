@@ -12,6 +12,14 @@ The correction applies Referrer-Policy:origin only to HTML form responses in the
 
 The changed code requires all five exact-candidate CI checks and separate approval before replacing the originally approved staging source or reactivating it. Production, billing, optional quick audits and remote rendering remain outside this change.
 
+### Provider/client redirect acceptance correction
+
+Candidate 34afcf2 passed all five checks and was separately approved and deployed. Independent code readback and 13 live configuration/HTTP checks passed. The next real Chromium sign-in POST was accepted (303), but navigation was blocked by the page's form-action 'self' CSP. The first browser regression had stopped before following that redirect, so it did not cover this failure. Staging was again restored to disabled flags and an empty cohort; all eleven disabled probes passed. No provider-token exchange or completed login is claimed.
+
+Form CSP now admits only configured identity-provider origins on the sign-in page and the validated registered callback origin on a particular MCP consent page. All other account/error pages remain self-only. No wildcard destination is introduced, unconfigured providers are excluded, and missing/null/foreign Origin checks are unchanged. The form policy helper rejects non-HTTPS, credential-bearing and wildcard hosts and does not include callback paths, query data or codes in policy headers.
+
+The expanded Chromium test follows real 303 navigations for GitHub, Google, MCP approval and MCP denial. CDP intercepts every request, including redirects, to return fixture provider/client documents without transmitting requests to the providers. Four browser form submissions must reach exactly their expected destinations. Existing transactional account/router code handles the POSTs with fixture storage. This verifies redirect behavior, not live provider credentials or actual AI clients. New policy tests cover restrictions, callback-origin normalization and configured-provider selection. The corrected release still requires exact-SHA CI and deployment approval; the installed credentials are retained for that retry.
+
 ## Local preparation portability (2026-12-04)
 
 Both extension packagers use the existing locked Archiver dependency instead of system zip/unzip. The bounded Node ZIP32 verifier checks the twelve-file inventory, local/central filename agreement, decompression limits, CRC32 and exact source bytes without filesystem extraction. It accepts only STORE/DEFLATE flat release artifacts, not arbitrary user archives. Run on the CI Node 22 runtime or newer. No new runtime dependency or extension permission is added. Staging substitutions and the separate credential key remain unchanged.

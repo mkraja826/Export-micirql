@@ -1,3 +1,4 @@
+import {formNavigationHeaders} from './browser-form-policy.js';
 import {browserOrigin,browserResource} from './browser-environment.js';
 import {requireBetaOwner} from './browser-beta-admission.js';
 import {authenticateBrowserRequest,securityEnabled,sessionCall,sealContinuation} from './browser-session-security.js';
@@ -14,7 +15,7 @@ export const MCP_AUTH_METADATA_PATH='/.well-known/oauth-authorization-server';
 // while excluding callback paths, authorization codes and query parameters.
 const safe={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"};
 const json=(data,status=200)=>Response.json(data,{status,headers:safe});
-const html=(body,status=200)=>new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MiCirql authorization</title><main>'+body+'</main></html>',{status,headers:{...safe,'Referrer-Policy':'origin','Content-Type':'text/html; charset=utf-8'}});
+const html=(body,status=200,formDestinations=[])=>new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MiCirql authorization</title><main>'+body+'</main></html>',{status,headers:{...formNavigationHeaders(safe,formDestinations),'Content-Type':'text/html; charset=utf-8'}});
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 export function configuredMcpClients(env){
@@ -82,7 +83,7 @@ export async function routeMcpOAuth(request,env){
    if(request.method==='GET'){
     const consent=securityEnabled(env)?await sessionCall(env,identity.owner,session,'consent/create',{grant}):null;
     const fields=['client_id','redirect_uri','resource','state','code_challenge','scope','response_type','code_challenge_method'].map(k=>'<input type="hidden" name="'+k+'" value="'+esc(params.get(k))+'">').join('');
-    return html('<h1>Connect an AI assistant</h1><p>Client: '+esc(grant.clientId)+'</p><p>Permissions: '+esc(grant.scopes.join(', '))+'</p><p>Callback: '+esc(grant.redirectUri)+'</p><p>'+esc(env.BROWSER_CURRENT_TAB_ENABLED==='true'&&grant.scopes.includes('browser:report')?'This connection may retrieve structural measurements explicitly shared with it. Inspection requires separate approval in the browser extension; no automatic navigation, raw page content or screenshots are shared.':'Website evidence sharing is not enabled for this connection.')+'</p><p>Remote automatic browser execution is disabled.</p><form method="post" action="'+base+'/authorize">'+fields+(consent?'<input type="hidden" name="consent_challenge" value="'+esc(consent.challenge)+'">':'')+'<button name="decision" value="allow">Allow connection</button><button name="decision" value="deny">Deny</button></form>');
+    return html('<h1>Connect an AI assistant</h1><p>Client: '+esc(grant.clientId)+'</p><p>Permissions: '+esc(grant.scopes.join(', '))+'</p><p>Callback: '+esc(grant.redirectUri)+'</p><p>'+esc(env.BROWSER_CURRENT_TAB_ENABLED==='true'&&grant.scopes.includes('browser:report')?'This connection may retrieve structural measurements explicitly shared with it. Inspection requires separate approval in the browser extension; no automatic navigation, raw page content or screenshots are shared.':'Website evidence sharing is not enabled for this connection.')+'</p><p>Remote automatic browser execution is disabled.</p><form method="post" action="'+base+'/authorize">'+fields+(consent?'<input type="hidden" name="consent_challenge" value="'+esc(consent.challenge)+'">':'')+'<button name="decision" value="allow">Allow connection</button><button name="decision" value="deny">Deny</button></form>',200,[grant.redirectUri]);
    }
    const decision=one(params,'decision'),destination=new URL(grant.redirectUri);
    destination.searchParams.set('state',grant.state);destination.searchParams.set('iss',origin);
