@@ -17,6 +17,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
       - run: node scripts/commercial-extension-acceptance.mjs
+      - name: Verify real browser login and MCP consent form origins
+        run: node scripts/auth-form-browser-acceptance.mjs
       - name: Validate isolated staging Worker (no deployment)
         run: npx wrangler deploy --config wrangler.staging.jsonc --dry-run --outdir dist-staging-worker
       - name: Build staging-only extension package

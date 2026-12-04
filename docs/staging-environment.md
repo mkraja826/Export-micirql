@@ -2,6 +2,16 @@
 
 Proposed hostname: beta.micirql.com. No DNS, Worker deployment, provider app registration or secret provisioning has been performed.
 
+## Live commissioning update — 2026-12-04
+
+The historical preparation status above is superseded by actual isolated staging commissioning: approved source 9b99470c8f1f46629c67a6b39cc9117f53aa59c4 was deployed to export-micirql-staging at beta.micirql.com, its uploaded JavaScript independently matched the local bundle, and its namespace was verified distinct from all existing namespaces. The conflicting sooperadmin wildcard route was removed with user authorization; the Worker and other routes were preserved. The existing inventory script remains incompatible with live metadata; independent bounded completeness/binding verification was used without fabricating fields. Correct the repository inventory tooling before relying on that script for later releases.
+
+Separate GitHub credentials and a random staging session secret were subsequently provisioned. With user approval, a one-owner GitHub/MCP beta activation passed 13 HTTP/configuration checks, but the first actual browser sign-in POST failed closed: the HTML page's Referrer-Policy:no-referrer caused Chromium to submit Origin:null, which the server rejected. No successful provider login or AI-client acceptance is claimed. Staging was restored to disabled commercial flags and an empty cohort, preserving secrets and storage; all eleven disabled probes passed again.
+
+The correction applies Referrer-Policy:origin only to HTML form responses in the account and MCP authorization routers. Redirect and JSON responses retain no-referrer. CSRF Origin checks are unchanged; null/missing/foreign Origin is not admitted. Origin-only Referer omits paths, OAuth codes and query parameters. The new auth-form-browser-acceptance.mjs runs actual Chromium form navigation into the real login and OAuth handlers with fixture storage. It verifies accepted same-origin login/consent POSTs, origin-only Referer, and rejection of null/foreign origins. No provider requests or real credentials are used by that test. The Chromium CI job runs it alongside extension acceptance.
+
+The changed code requires all five exact-candidate CI checks and separate approval before replacing the originally approved staging source or reactivating it. Production, billing, optional quick audits and remote rendering remain outside this change.
+
 ## Local preparation portability (2026-12-04)
 
 Both extension packagers use the existing locked Archiver dependency instead of system zip/unzip. The bounded Node ZIP32 verifier checks the twelve-file inventory, local/central filename agreement, decompression limits, CRC32 and exact source bytes without filesystem extraction. It accepts only STORE/DEFLATE flat release artifacts, not arbitrary user archives. Run on the CI Node 22 runtime or newer. No new runtime dependency or extension permission is added. Staging substitutions and the separate credential key remain unchanged.

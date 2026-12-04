@@ -10,9 +10,11 @@ import {MCP_RESOURCE,MCP_SCOPES} from './browser-mcp-grants.js';
 const base='/oauth/micirql';
 export const MCP_METADATA_PATH='/.well-known/oauth-protected-resource/mcp/browser';
 export const MCP_AUTH_METADATA_PATH='/.well-known/oauth-authorization-server';
+// Keep form navigation Origin available for the strict same-origin POST check,
+// while excluding callback paths, authorization codes and query parameters.
 const safe={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"};
 const json=(data,status=200)=>Response.json(data,{status,headers:safe});
-const html=(body,status=200)=>new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MiCirql authorization</title><main>'+body+'</main></html>',{status,headers:{...safe,'Content-Type':'text/html; charset=utf-8'}});
+const html=(body,status=200)=>new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MiCirql authorization</title><main>'+body+'</main></html>',{status,headers:{...safe,'Referrer-Policy':'origin','Content-Type':'text/html; charset=utf-8'}});
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 export function configuredMcpClients(env){
