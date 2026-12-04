@@ -5,6 +5,7 @@ import {mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {evaluateSeoDetectionAccuracy} from '../src/seo-accuracy-evaluation.js';
 import {renderSeoCoverageMarkdown} from '../src/seo-benchmark-coverage-report.js';
 
@@ -112,13 +113,13 @@ test('benchmark CLI writes reviewable Markdown and protects source evidence file
   writeFileSync(audit,JSON.stringify(pair.audit));
   writeFileSync(truth,JSON.stringify(pair.groundTruth));
   const cli=new URL('../scripts/evaluate-seo-accuracy.mjs',import.meta.url);
-  const run=spawnSync(process.execPath,[cli.pathname,'--pair',audit,truth,
+  const run=spawnSync(process.execPath,[fileURLToPath(cli),'--pair',audit,truth,
    '--output',out,'--coverage-output',report],{encoding:'utf8',timeout:10000});
   assert.equal(run.status,0,run.stderr);
   assert.equal(JSON.parse(readFileSync(out,'utf8')).coverageReport.representedIssueCodes,1);
   assert.match(readFileSync(report,'utf8'),/missing_title/);
   assert.doesNotMatch(readFileSync(report,'utf8'),/https:\/\/cli-sample\.test/);
-  const overwrite=spawnSync(process.execPath,[cli.pathname,'--pair',audit,truth,
+  const overwrite=spawnSync(process.execPath,[fileURLToPath(cli),'--pair',audit,truth,
    '--coverage-output',audit],{encoding:'utf8',timeout:10000});
   assert.equal(overwrite.status,1);
   assert.match(overwrite.stderr,/distinct from each other/);

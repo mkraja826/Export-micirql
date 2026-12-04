@@ -1,12 +1,10 @@
 import {readFileSync} from 'node:fs';
-import {execFileSync} from 'node:child_process';
+import {verifyExtensionArchive} from './extension-archive.mjs';
 const archive=process.argv[2]||'public/extension/micirql-tools-extension.zip';
-const unpack=name=>execFileSync('unzip',['-p',archive,name],{encoding:'utf8'});
 const required=['manifest.json','background.js','bridge.js','popup.html','popup.js','offscreen.html','zip.js','job-approval.js','inspection-adapters.js','local-job-executor.js','job-client.js','local-report-store.js'];
-execFileSync('unzip',['-t',archive],{stdio:'inherit'});
-const names=execFileSync('unzip',['-Z','-1',archive],{encoding:'utf8'}).trim().split('\n');
-if(names.length!==required.length||new Set(names).size!==required.length||required.some(name=>!names.includes(name)))throw Error('Extension archive file inventory mismatch');
-for(const name of required)if(!execFileSync('unzip',['-p',archive,name]).equals(readFileSync('extension/'+name)))throw Error('Extension ZIP differs from source: '+name);
+const entries=new Map(required.map(name=>[name,readFileSync('extension/'+name)]));
+verifyExtensionArchive(readFileSync(archive),entries);
+const unpack=name=>entries.get(name).toString('utf8');
 const source=JSON.parse(readFileSync('extension/manifest.json','utf8'));
 const bundled=JSON.parse(unpack('manifest.json'));
 if(bundled.version!==source.version)throw Error('Extension ZIP version differs from source manifest');

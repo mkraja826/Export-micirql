@@ -730,7 +730,7 @@ test('MiCirql Tools offers a first-party extension download with explicit Chrome
  const packager=readFileSync(new URL('../scripts/package-extension.mjs',import.meta.url),'utf8');
  const verifier=readFileSync(new URL('../scripts/verify-extension-package.mjs',import.meta.url),'utf8');
  assert.ok(packager.includes('scripts/verify-extension-package.mjs'));
- assert.ok(verifier.includes("['-t',archive]"));
+ assert.ok(verifier.includes('verifyExtensionArchive(readFileSync(archive),entries)'));
 });
 
 test('SEO discovery accepts the dedicated audit URL or Advanced Inspector URL without undefined demo state',()=>{

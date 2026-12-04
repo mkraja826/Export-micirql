@@ -1,7 +1,7 @@
-import {mkdtempSync,readFileSync,writeFileSync,mkdirSync,rmSync} from 'node:fs';
+import {mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {resolve,dirname} from 'node:path';
-import {execFileSync} from 'node:child_process';
+import {resolve} from 'node:path';
+import {writeExtensionArchive} from './extension-archive.mjs';
 const root=resolve('extension'),archive=resolve(process.argv[2]||'dist/micirql-staging-extension.zip');
 const files=['manifest.json','background.js','bridge.js','popup.html','popup.js','offscreen.html','zip.js','job-approval.js','inspection-adapters.js','local-job-executor.js','job-client.js','local-report-store.js'];
 const folder=mkdtempSync(resolve(tmpdir(),'micirql-stage-'));
@@ -25,11 +25,6 @@ try{
   if(name==='job-client.js')source=replace(source,"['export.micirql.com','tools.micirql.com']","['beta.micirql.com']");
   writeFileSync(resolve(folder,name),source);
  }
- mkdirSync(dirname(archive),{recursive:true});rmSync(archive,{force:true});
- execFileSync('zip',['-q',archive,...files],{cwd:folder});
- execFileSync('unzip',['-t',archive],{stdio:'inherit'});
- const names=execFileSync('unzip',['-Z','-1',archive],{encoding:'utf8'}).trim().split('\n');
- if(names.length!==files.length||new Set(names).size!==files.length||files.some(f=>!names.includes(f)))throw Error('Staging archive inventory mismatch');
- for(const name of files)if(!execFileSync('unzip',['-p',archive,name]).equals(readFileSync(resolve(folder,name))))throw Error('Staging archive content mismatch');
+ await writeExtensionArchive(archive,new Map(files.map(name=>[name,readFileSync(resolve(folder,name))])));
  console.log('Staging-only package verified; use a separate unpacked directory and dedicated test profile.');
 }finally{rmSync(folder,{recursive:true,force:true});}
