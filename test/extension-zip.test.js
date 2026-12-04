@@ -2,16 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
-import {inflateRawSync} from 'node:zlib';
+import {crc32} from 'node:zlib';
 
 const script=readFileSync(new URL('../extension/zip.js',import.meta.url),'utf8');
 function harness(){
- let listener,blob;
+ let listener,blob;const timers=[],revoked=[];
  const chrome={runtime:{onMessage:{addListener(fn){listener=fn}}}};
- const url={createObjectURL(value){blob=value;return 'blob:micirql-test'},revokeObjectURL(){}};
- runInNewContext(script,{chrome,TextEncoder,Uint32Array,Uint8Array,Blob,URL:url,atob,setTimeout,clearTimeout});
+ const url={createObjectURL(value){blob=value;return 'blob:micirql-test'},revokeObjectURL(value){revoked.push(value)}};
+ runInNewContext(script,{chrome,TextEncoder,Uint32Array,Uint8Array,Blob,URL:url,atob,setTimeout(fn,delay){timers.push({fn,delay});return timers.length;},clearTimeout(){}});
  const send=(action,extra={})=>new Promise(resolve=>listener({target:'ZIP_OFFSCREEN',action,...extra},{},resolve));
- return {send,blob:()=>blob};
+ return {send,blob:()=>blob,timers,revoked};
 }
 test('ZIP stores independent valid screenshots with intact CRC',async()=>{
  const h=harness();
@@ -32,12 +32,18 @@ test('ZIP stores independent valid screenshots with intact CRC',async()=>{
   assert.equal(actual,name);
   assert.equal(method,0);
   assert.equal(len,buf.length);
+  assert.equal(data.readUInt32LE(off+14),crc32(buf));
   assert.deepEqual(data.subarray(off+30+nameLen,off+30+nameLen+len),buf);
   off+=30+nameLen+len;
  }
  assert.equal(data.readUInt32LE(off),0x02014b50);
  assert.equal(data.readUInt32LE(data.length-22),0x06054b50);
  assert.equal(data.readUInt16LE(data.length-12),2);
+ assert.equal(h.timers.length,1);
+ assert.equal(h.timers[0].delay,120000);
+ assert.deepEqual(h.revoked,[]);
+ h.timers[0].fn();
+ assert.deepEqual(h.revoked,['blob:micirql-test']);
 });
 test('ZIP rejects invalid, duplicate and missing screenshot entries',async()=>{
  const h=harness();
